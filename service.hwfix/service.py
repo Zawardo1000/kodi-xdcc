@@ -1,6 +1,7 @@
 """service.hwfix: proxy che corregge i video per il decoder della TV + aggancio a s4me + fallback software sicuro."""
 import json
 import os
+import re
 import sys
 import threading
 import time
@@ -16,6 +17,7 @@ from hwfix_proxy import Proxy, is_proxied, wrap_any  # noqa: E402
 
 PROFILE = xbmcvfs.translatePath(ADDON.getAddonInfo("profile"))
 FLAG = os.path.join(PROFILE, "sw_fallback_attivo")
+GUISETTINGS = xbmcvfs.translatePath("special://profile/guisettings.xml")
 PENDING = os.path.join(PROFILE, "da_riprendere.json")
 LOGFILE = xbmcvfs.translatePath("special://logpath/kodi.log")
 HW_SETTINGS = ("videoplayer.usemediacodecsurface", "videoplayer.usemediacodec")
@@ -53,11 +55,23 @@ def hw_enabled():
     return all(rpc("Settings.GetSettingValue", setting=s).get("result", {}).get("value") for s in HW_SETTINGS)
 
 
+def _hw_saved_on_disk():
+    """Kodi salva le impostazioni su disco solo a una chiusura pulita: dopo un crash o un force-stop
+    resta il valore vecchio. Il flag si toglie solo quando sul disco l'hardware risulta di nuovo acceso."""
+    try:
+        with open(GUISETTINGS, encoding="utf-8") as f:
+            s = f.read()
+    except OSError:
+        return False
+    return all(re.search(r'id="%s"[^>]*>true<' % re.escape(k), s) for k in HW_SETTINGS)
+
+
 def restore_hw(reason):
     if os.path.exists(FLAG):
         set_hw(True)
-        os.remove(FLAG)
         log("decodifica hardware ripristinata (%s)" % reason)
+        if _hw_saved_on_disk():
+            os.remove(FLAG)
 
 
 def _drop_pending():
@@ -112,7 +126,7 @@ class Watch(xbmc.Player):
         super().__init__()
         self.monitor = monitor
         self.retrying = False
-        self.skip_stop = False
+        self.ignore_stop_until = 0.0
         self.log_offset = 0
         self.session = 0
         self.port = 0
@@ -124,14 +138,18 @@ class Watch(xbmc.Player):
         except OSError:
             self.log_offset = 0
         self.session += 1
-        if not self.retrying and not os.path.exists(FLAG) and self.port:
+        if not self.retrying and self.port:  # se l'hardware è spento, _check non fa nulla
             threading.Thread(target=self._check, args=(self.log_offset, self.session), daemon=True).start()
 
     def _decoder_dead(self, offset):
         try:
             with open(LOGFILE, "rb") as f:
                 f.seek(offset)
-                return f.read().count(b"dequeueOutputBuffer failed") >= 20
+                data = f.read()
+            # conta solo dopo l'apertura del decoder MediaCodec di questa riproduzione: subito dopo un cambio
+            # file il decoder vecchio (morto) logga ancora qualche errore mentre si chiude
+            i = data.rfind(b"CDVDVideoCodecAndroidMediaCodec::Open Using codec")
+            return i >= 0 and data[i:].count(b"dequeueOutputBuffer failed") >= 20
         except OSError:
             return False
 
@@ -155,20 +173,25 @@ class Watch(xbmc.Player):
         software = proxied or new_path == path  # già corretto dal proxy (o non correggibile): resta il software
         log("decoder hardware morto su %s: riprovo %s" % (path.split("|")[0], "in software" if software else "dal proxy in hardware"), xbmc.LOGWARNING)
         self.retrying = True
-        self.skip_stop = True  # lo stop che segue è il nostro: non deve ripristinare l'hardware
+        # Kodi 21.3 crasha se si ferma un decoder morto: allo stop svuota il decoder (SignalEndOfStream) e una
+        # riga di log sbagliata lancia un'eccezione. Ma SignalEndOfStream agisce solo nello stato RUNNING, e un
+        # seek chiama Reset() che porta il decoder in FLUSHED: quindi prima seek, poi stop (sicuro), poi si
+        # riapre da zero la versione corretta (un cambio file "al volo" non basta: MediaCodec ammette una sola
+        # istanza e quella morta resterebbe aperta, il nuovo video partirebbe senza immagine).
+        self.ignore_stop_until = time.time() + 20  # gli stop di questa manovra sono nostri
         try:
-            # Kodi 21.3 spesso crasha fermando un decoder morto (bug di log in SignalEndOfStream):
-            # ci si segna cosa riprendere, e se crasha lo riprende main() al riavvio.
             os.makedirs(PROFILE, exist_ok=True)
-            with open(PENDING, "w") as f:
+            with open(PENDING, "w") as f:  # rete di sicurezza: se Kodi crasha comunque, main() lo riprende
                 json.dump({"path": new_path, "pos": max(pos - 2, 0), "software": software,
                            "label": item.getLabel(), "t": time.time()}, f)
+            self.seekTime(max(pos, 0) + 0.5)
+            if self.monitor.waitForAbort(1.5):
+                return
             self.stop()
             for _ in range(40):
                 if not self.isPlaying() or self.monitor.waitForAbort(0.25):
                     break
             if software:
-                os.makedirs(PROFILE, exist_ok=True)
                 open(FLAG, "w").close()  # prima il flag: se Kodi crasha, all'avvio si ripristina l'hardware
                 set_hw(False)
             item.setPath(new_path)
@@ -176,13 +199,14 @@ class Watch(xbmc.Player):
             msg = "Decoder in errore: riprovo in software" if software else "Video difettoso: lo correggo al volo"
             xbmcgui.Dialog().notification("HW Decode Fix", msg, xbmcgui.NOTIFICATION_INFO, 3000)
             self.play(new_path, item)
-            _drop_pending()
         finally:
             self.retrying = False
 
+    def onAVStarted(self):
+        _drop_pending()  # il primo frame è arrivato: il riavvio (se c'era) è riuscito
+
     def _ended(self, reason):
-        if self.skip_stop:
-            self.skip_stop = False
+        if time.time() < self.ignore_stop_until:
             return
         restore_hw(reason)
 

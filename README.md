@@ -60,8 +60,9 @@ stesso repository (Add-on video → **Zawardo XDCC Direct**).
 `service.hwfix` fa partire in hardware i video che il decoder della TV rifiuta (es. Xiaomi Mi TV): la firma DivX
 nei dati utente MPEG-4 e l'SPS H.264 con un tempo assurdo nel VUI. Un proxy locale (solo su 127.0.0.1) corregge i
 byte al volo, senza ricodificare e senza cambiare le posizioni nel file, quindi i salti funzionano. Si aggancia da
-solo a s4me (rimette l'aggancio quando s4me si aggiorna). Se il decoder hardware muore lo stesso, il video riparte in
-software e a fine riproduzione (o al riavvio di Kodi) si rimette l'hardware. Si installa dallo stesso repository
+solo a s4me (rimette l'aggancio quando s4me si aggiorna). Se un video (anche dalla libreria o da altri addon) fa
+morire il decoder hardware, lo riapre da solo passando dal proxy, sempre in hardware; solo se non basta passa al
+software, e a fine riproduzione (o al riavvio di Kodi) rimette l'hardware. Si installa dallo stesso repository
 (Add-on di servizio → **HW Decode Fix**).
 
 Le correzioni (`resources/lib/hwfix_patcher.py`) sono le stesse che il server applica ai file scaricati
