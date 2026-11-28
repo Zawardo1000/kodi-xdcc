@@ -76,7 +76,8 @@ Le correzioni (`resources/lib/hwfix_patcher.py`) sono le stesse che il server ap
   `resources/lib/`: `core.py` (liste, impostazioni, API locale), `irc.py`, `stream.py` (richieste ai bot e streaming
   in RAM), `web.py` (server locale su 127.0.0.1 per il player), `lists.py`, `cards.py`.
 - `repository.zawardo/`: l'addon repository; `repo/`: la cartella pubblicata (la prepara `python build.py`).
-- Nuova versione: alza `version` in `addon.xml`, `python build.py`, commit e push.
+- Nuova versione: alza `version` in `addon.xml`, `python build.py`, commit e push. In `repo/` resta solo l'ultima
+  versione di ogni addon: `build.py` toglie le altre.
 - Test senza Kodi (finto Kodi in `tests/fake_kodi.py`; per Direct anche una finta rete IRC con bot XDCC in
   `tests_direct/fake_irc.py`), con il Python di Kodi 21 (3.11):
 

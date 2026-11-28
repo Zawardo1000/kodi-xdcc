@@ -1,7 +1,8 @@
 """Prepara la cartella repo/, il repository Kodi pubblicato su GitHub (raw.githubusercontent.com):
 
   repo/addons.xml, repo/addons.xml.md5            indice degli addon e suo controllo
-  repo/<id>/<id>-<versione>.zip (+ .sha256)       gli addon, con l'impronta che Kodi verifica
+  repo/<id>/<id>-<versione>.zip (+ .sha256)       gli addon, con l'impronta che Kodi verifica: solo l'ultima versione
+                                                  (Kodi installa quella di addons.xml; le vecchie si tolgono)
   repo/<id>/<icona, ...>                          le immagini di <assets>: Kodi le mostra prima di installare
 
 Addon: plugin.video.xdcc, plugin.video.xdcc.direct, service.hwfix e repository.zawardo (quello da installare una volta
@@ -57,6 +58,9 @@ def build_zip(addon_id: str) -> Path:
     for asset in _assets((source / "addon.xml").read_text(encoding="utf-8")):
         (out.parent / asset).parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(source / asset, out.parent / asset)
+    for old in out.parent.glob(f"{addon_id}-*.zip*"):  # sul repo resta solo l'ultima versione
+        if old.name not in (out.name, out.name + ".sha256"):
+            old.unlink()
     return out
 
 
