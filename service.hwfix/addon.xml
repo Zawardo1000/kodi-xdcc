@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<addon id="service.hwfix" name="HW Decode Fix" version="1.0.1" provider-name="zawardo">
+    <requires>
+        <import addon="xbmc.python" version="3.0.1"/>
+        <import addon="script.module.certifi" optional="true"/>
+    </requires>
+    <extension point="xbmc.service" library="service.py" start="startup"/>
+    <extension point="xbmc.addon.metadata">
+        <summary lang="it_IT">Fa funzionare in hardware i video che il decoder della TV rifiuta</summary>
+        <description lang="it_IT">Proxy locale che corregge al volo gli header difettosi (firma DivX, timing H.264) senza ricodificare, con aggancio automatico a s4me. Se un video fa comunque morire il decoder hardware, lo riavvia in software e rimette l'hardware a fine riproduzione (o al successivo avvio di Kodi).</description>
+        <platform>all</platform>
+        <license>MIT</license>
+        <assets>
+            <icon>resources/icon.png</icon>
+        </assets>
+        <news>1.0.1: corretto un errore nel log del proxy (innocuo per la riproduzione); aggiunta icona.
+1.0.0: prima versione: proxy con correzioni DivX e timing H.264, aggancio a s4me, ripresa dopo crash, fallback software con ripristino.</news>
+    </extension>
+</addon>
