@@ -12,6 +12,11 @@ Percorsi (plugin://plugin.video.zawardo-acestream/?azione=...):
 - (nessuna)                      menu principale
 - preferiti / cronologia         gli stream salvati e quelli guardati (i più recenti prima)
 - telegram / telegram_aggiorna   la lista condivisa da Telegram (e rileggerla subito)
+- livetv / livetv_aggiorna       Live soccer: le partite di oggi di sette competizioni da LiveTV (resources/lib/livetv.py;
+                                 la lista si rilegge al massimo ogni LIVETV_EVERY secondi, o con «Aggiorna»)
+- livetv_partita&pagina=...      i link Ace Stream di una partita; guardati senza un nome loro: nella cronologia va il
+                                 nome che il canale ha già (preferiti o cronologia), se no quello del motore
+- aggiorna                       rilegge la lista che si sta guardando
 - collega                        collega questo Kodi a Telegram (codice da mandare al bot)
 - importa                        legge i link Ace Stream da un file (pagina HTML, lista M3U, testo) e fa scegliere
                                  quali mettere nei preferiti, col loro nome
@@ -38,7 +43,7 @@ import xbmcgui
 import xbmcplugin
 import xbmcvfs
 
-from resources.lib import ace, audio, engine, links
+from resources.lib import ace, audio, engine, links, livetv
 from resources.lib.remote import DEFAULT_SERVER, Remote, RemoteError
 from resources.lib.store import Store
 
@@ -55,6 +60,7 @@ _READY_AFTER = 15  # ... o, se scarica ma piano, dopo tanti secondi dal primo da
 _IMPORT_MASK = ".html|.htm|.txt|.m3u|.m3u8|.json"
 _ANDROID_DOWNLOADS = "/storage/emulated/0/Download/"
 TELEGRAM_EVERY = 3600  # secondi tra una lettura e l'altra della lista da Telegram
+LIVETV_EVERY = 600  # secondi: le partite di oggi da LiveTV si rileggono al massimo così spesso (tornando indietro)
 _PAIR_POLL = 3
 
 
@@ -240,6 +246,7 @@ def main_menu():
     s = store()
     favorites, history = len(s.favorites()), len(s.history())
     end([
+        folder("Live soccer", azione="livetv"),
         folder(f"Preferiti ({favorites})" if favorites else "Preferiti", azione="preferiti"),
         folder("Preferiti da Telegram", azione="telegram"),
         folder("Cronologia", azione="cronologia"),
@@ -281,6 +288,99 @@ def show_history():
         menu += [("Togli dalla cronologia", run(azione="cron_togli", id=e["id"])),
                  ("Svuota la cronologia", run(azione="cron_svuota"))]
         items.append(playable(e, menu))
+    end(items)
+
+
+def channel_item(content_id, label, menu):
+    """Un canale da guardare senza un nome suo (dalla pagina di una partita): watch() userà quello che ha già nei
+    preferiti o nella cronologia, se no quello del motore."""
+    item = xbmcgui.ListItem(label)
+    item.setProperty("IsPlayable", "true")
+    tag = item.getVideoInfoTag()
+    tag.setTitle(label)
+    tag.setMediaType("video")
+    item.addContextMenuItems(menu)
+    return plugin_url(azione="guarda", id=content_id), item, False
+
+
+# ---- Live soccer (LiveTV) ----
+
+def livetv_base():
+    return livetv.base_url(ADDON.getSetting("livetv"))
+
+
+def livetv_fetch(url):
+    return engine.open_url(url, timeout=15).decode("utf-8", "replace")
+
+
+def livetv_today():
+    """Le partite di oggi: (partite, competizioni non lette). Dalla copia di prima se è di oggi, dello stesso sito e
+    letta da meno di LIVETV_EVERY secondi (Kodi rilegge la lista tornando indietro da una partita)."""
+    now = time.localtime()
+    day, base = time.strftime("%Y-%m-%d", now), livetv_base()
+    try:
+        with open(profile_path("livetv.json"), encoding="utf-8") as f:
+            cache = json.load(f)
+    except (OSError, ValueError):
+        cache = {}
+    if (isinstance(cache, dict) and cache.get("giorno") == day and cache.get("sito") == base
+            and 0 <= time.time() - cache.get("letto", 0) < LIVETV_EVERY):
+        return cache.get("partite") or [], []
+    matches, failed = livetv.today_matches(base, livetv_fetch, now.tm_mday, now.tm_mon)
+    if not failed:  # con qualche pagina non letta si riprova la prossima volta
+        os.makedirs(os.path.dirname(profile_path("livetv.json")), exist_ok=True)
+        tmp = profile_path("livetv.json.tmp")
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump({"giorno": day, "sito": base, "letto": time.time(), "partite": matches}, f, ensure_ascii=False)
+        os.replace(tmp, profile_path("livetv.json"))
+    return matches, failed
+
+
+def show_livetv():
+    matches, failed = livetv_today()
+    if failed:
+        xbmcgui.Dialog().notification(TITLE, "LiveTV non risponde per: " + ", ".join(failed),
+                                      xbmcgui.NOTIFICATION_ERROR, 6000)
+    items = []
+    for m in matches:
+        label = f"{m['ora']}  {m['nome']}  ·  {m['competizione']}"
+        if m["pagina"]:
+            items.append(folder(label, azione="livetv_partita", pagina=m["pagina"], nome=m["nome"]))
+        else:  # la pagina della partita non c'è ancora
+            items.append(action(label + "  (ancora senza pagina)", azione="livetv_aggiorna"))
+    if not items and len(failed) < len(livetv.COMPETITIONS):
+        items.append(action("Oggi nessuna partita di " + ", ".join(n for _, n in livetv.COMPETITIONS),
+                            azione="livetv_aggiorna"))
+    items.append(action("Aggiorna", azione="livetv_aggiorna"))
+    end(items, content="files")
+
+
+def show_match(page_url, match_name):
+    base = livetv_base()
+    if not page_url.startswith(base + "/"):  # solo pagine del sito delle impostazioni
+        end([action("Pagina non di LiveTV", azione="livetv")], content="files")
+        return
+    try:
+        page = livetv_fetch(page_url)
+    except (OSError, ValueError) as e:
+        log(f"LiveTV {page_url}: {e}")
+        xbmcgui.Dialog().notification(TITLE, f"LiveTV non risponde: {e}", xbmcgui.NOTIFICATION_ERROR, 6000)
+        end([action("Riprova", azione="aggiorna")], content="files")
+        return
+    s = store()
+    items = []
+    for link in livetv.parse_links(page):
+        known = s.name_of(link["id"])
+        label = livetv.link_label(link)
+        menu = [] if s.is_favorite(link["id"]) else [
+            ("Aggiungi ai preferiti", run(azione="pref_aggiungi", id=link["id"],
+                                          nome=known or f"{link['lingua'] or 'Ace Stream'} · {match_name}"))]
+        items.append(channel_item(link["id"], f"{known} · {label}" if known else label, menu))
+    if items:
+        items.append(action("Aggiorna i link", azione="aggiorna"))
+    else:
+        items.append(action("Ancora nessun link Ace Stream: di solito arrivano poco prima dell'inizio (OK per "
+                            "riprovare)", azione="aggiorna"))
     end(items)
 
 
@@ -465,6 +565,18 @@ def router(paramstring):
         show_telegram()
     elif act == "telegram_aggiorna":
         show_telegram(force=True)
+    elif act == "livetv":
+        show_livetv()
+    elif act == "livetv_aggiorna":
+        try:
+            os.remove(profile_path("livetv.json"))
+        except OSError:
+            pass
+        refresh()
+    elif act == "livetv_partita":
+        show_match(params.get("pagina", ""), name)
+    elif act == "aggiorna":
+        refresh()
     elif act == "collega":
         pair()
     elif act == "importa":

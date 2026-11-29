@@ -79,3 +79,19 @@ msgstr ""
 msgctxt "#30009"
 msgid "More peers: fewer stalls when one stops sending (the engine's default is 4). Applies the next time the engine starts."
 msgstr ""
+
+msgctxt "#30020"
+msgid "Live soccer"
+msgstr ""
+
+msgctxt "#30021"
+msgid "LiveTV"
+msgstr ""
+
+msgctxt "#30022"
+msgid "LiveTV address"
+msgstr ""
+
+msgctxt "#30023"
+msgid "The site changes domain now and then: if Live soccer stops finding matches, put the new one here."
+msgstr ""

@@ -41,6 +41,20 @@
                 </setting>
             </group>
         </category>
+        <category id="livetv" label="30020">
+            <group id="1" label="30021">
+                <setting id="livetv" type="string" label="30022" help="30023">
+                    <level>0</level>
+                    <default>https://livetv.sx</default>
+                    <constraints>
+                        <allowempty>true</allowempty>
+                    </constraints>
+                    <control type="edit" format="string">
+                        <heading>30022</heading>
+                    </control>
+                </setting>
+            </group>
+        </category>
         <category id="motore" label="30000">
             <group id="1" label="30001">
                 <setting id="attesa" type="integer" label="30002" help="30003">

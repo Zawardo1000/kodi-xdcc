@@ -81,6 +81,12 @@ stesso repository (Add-on video → **Zawardo XDCC Direct**).
   (HTML, M3U, testo o JSON) con la didascalia `/xdcc ace`. L'addon, collegato a Telegram come gli altri
   («Collega a Telegram», poi `/xdcc kodi CODICE`), la rilegge al massimo una volta l'ora o con «Aggiorna»; dalla
   lista si guarda e si copia un canale nei propri preferiti.
+- **Live soccer:** le partite di oggi di Serie A, Liga, Premier League, Bundesliga, Ligue 1, Champions League ed
+  Europa League da [LiveTV](https://livetv.sx) (le pagine «Video Broadcasts» delle competizioni; l'indirizzo del
+  sito è nelle impostazioni, perché ogni tanto cambia). Aprendo una partita si leggono dalla sua pagina i soli link
+  Ace Stream, con lingua, bitrate e voto del sito: compaiono poco prima dell'inizio. Un link si guarda come un
+  preferito e, tenendo premuto OK, si aggiunge ai preferiti; nella cronologia va col nome che il canale ha già
+  (preferiti o cronologia), se no con quello del motore.
 - **Da altri addon:** `plugin://plugin.video.zawardo-acestream/?azione=guarda&id=ID`, oppure nella forma di Horus
   `?action=play&id=ID`.
 

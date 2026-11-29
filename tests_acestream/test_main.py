@@ -31,7 +31,7 @@ def st(status, peers=0, downloaded=0, speed=0):
 def test_menu(addon):
     addon.router("")
     labels = [item.label for _, item, _ in listed()]
-    assert labels == ["Preferiti", "Preferiti da Telegram", "Cronologia", "Importa link (pagina, lista M3U, testo)",
+    assert labels == ["Live soccer", "Preferiti", "Preferiti da Telegram", "Cronologia", "Importa link (pagina, lista M3U, testo)",
                       "Motore Outpace: si scarica alla prima visione", "Apri un ID o un link (prova)", "Impostazioni"]
 
 
@@ -285,4 +285,106 @@ def test_collega_codice_scaduto(addon, server):
 
 def test_menu_con_telegram(addon):
     addon.router("")
-    assert [item.label for _, item, _ in listed()][:3] == ["Preferiti", "Preferiti da Telegram", "Cronologia"]
+    assert [item.label for _, item, _ in listed()][:4] == ["Live soccer", "Preferiti", "Preferiti da Telegram", "Cronologia"]
+
+
+# ---- Live soccer ----
+
+LIVE_PAGE = (
+    '<td colspan=2><table><tr><td><a class="live" href="/enx/eventinfo/677027029__/">Roma &ndash; Monza</a><br>'
+    '<span class="evdesc">29 November at 18:00<br>(Italy. Serie A)</span></td></tr></table></td>'
+    '<td colspan=2><table><tr><td><span class="date">Como &ndash; Juventus</span><br>'
+    '<span class="evdesc">29 November at 20:45<br>(Italy. Serie A)</span></td></tr></table></td>')
+MATCH_PAGE = (
+    '<table class="lnktbj"><tr><td><img title="Polish" width=16 src="/img/linkflag/8.png"></td>'
+    '<td class="bitrate">8000kbps</td><td><div>&nbsp;95<span class="pc">%</span></div></td>'
+    f'<td><a href="acestream://{ID1}"></a></td></tr></table>'
+    '<table class="lnktbj"><tr><td><img title="Russian" width=16 src="/img/linkflag/1.png"></td>'
+    '<td class="bitrate">2500kbps</td><td><div>&nbsp;60<span class="pc">%</span></div></td>'
+    f'<td><a href="acestream://{ID2}"></a></td></tr></table>')
+
+
+@pytest.fixture
+def livetv_site(addon, monkeypatch):
+    """LiveTV finto: la Serie A ha la pagina LIVE_PAGE, le altre competizioni niente; è il 29 novembre."""
+    import time
+    fetched = []
+
+    def fetch(url, accept=None, progress=None, timeout=30):
+        fetched.append(url)
+        if url == "https://livetv.sx/enx/competitions/11/":
+            return LIVE_PAGE.encode()
+        if url.startswith("https://livetv.sx/enx/eventinfo/677027029"):
+            return MATCH_PAGE.encode()
+        if url.startswith("https://livetv.sx/enx/competitions/"):
+            return b"<html></html>"
+        raise OSError("niente")
+
+    monkeypatch.setattr(addon.engine, "open_url", fetch)
+    monkeypatch.setattr(addon.time, "localtime", lambda *a: time.struct_time((2026, 11, 29, 17, 30, 0, 6, 333, 0)))
+    return fetched
+
+
+def test_live_soccer_partite_di_oggi(addon, livetv_site):
+    addon.router("?azione=livetv")
+    items = listed()
+    assert [item.label for _, item, _ in items] == ["18:00  Roma – Monza  ·  Serie A",
+                                                   "20:45  Como – Juventus  ·  Serie A  (ancora senza pagina)",
+                                                   "Aggiorna"]
+    url, _, is_folder = items[0]
+    assert is_folder and "azione=livetv_partita" in url and "eventinfo%2F677027029" in url
+    assert len(livetv_site) == 7  # una pagina per competizione
+    addon.router("?azione=livetv")  # tornando indietro da una partita: dalla copia, senza rileggere il sito
+    assert len(livetv_site) == 7 and len(listed()) == 3
+
+
+def test_live_soccer_aggiorna(addon, livetv_site):
+    addon.router("?azione=livetv")
+    addon.router("?azione=livetv_aggiorna")
+    assert ("builtin", "Container.Refresh") in fake_kodi.calls
+    addon.router("?azione=livetv")
+    assert len(livetv_site) == 14  # riletto
+
+
+def test_live_soccer_link_di_una_partita(addon, livetv_site):
+    addon.store().add_history(ID2, "Canale russo")  # già guardato con un suo nome
+    addon.router("?azione=livetv_partita&pagina=https%3A%2F%2Flivetv.sx%2Fenx%2Feventinfo%2F677027029__%2F"
+                 "&nome=Roma+%E2%80%93+Monza")
+    items = listed()
+    assert [item.label for _, item, _ in items] == ["Polish · 8000 kbps · 95%",
+                                                   "Canale russo · Russian · 2500 kbps · 60%", "Aggiorna i link"]
+    url, item, is_folder = items[0]
+    assert not is_folder and item.props["IsPlayable"] == "true"
+    assert f"id={ID1}" in url and "nome=" not in url  # nella cronologia il nome del canale, non della partita
+    menu = dict(item.props["menu"])
+    assert "nome=Polish+%C2%B7+Roma+%E2%80%93+Monza" in menu["Aggiungi ai preferiti"]
+    assert "nome=Canale+russo" in dict(items[1][1].props["menu"])["Aggiungi ai preferiti"]  # il nome che ha già
+
+
+def test_live_soccer_gia_nei_preferiti(addon, livetv_site):
+    addon.store().add_favorites([("Eleven 2", ID1)])
+    addon.router("?azione=livetv_partita&pagina=https%3A%2F%2Flivetv.sx%2Fenx%2Feventinfo%2F677027029__%2F")
+    first = listed()[0][1]
+    assert first.label == "Eleven 2 · Polish · 8000 kbps · 95%" and "Aggiungi ai preferiti" not in dict(
+        first.props.get("menu", []))
+
+
+def test_live_soccer_partita_senza_link(addon, livetv_site, monkeypatch):
+    monkeypatch.setattr(addon.engine, "open_url", lambda url, **kw: b"<html>niente</html>")
+    addon.router("?azione=livetv_partita&pagina=https%3A%2F%2Flivetv.sx%2Fenx%2Feventinfo%2F677488134__%2F")
+    labels = [item.label for _, item, _ in listed()]
+    assert len(labels) == 1 and labels[0].startswith("Ancora nessun link Ace Stream")
+
+
+def test_live_soccer_solo_pagine_del_sito(addon, livetv_site):
+    addon.router("?azione=livetv_partita&pagina=file%3A%2F%2F%2Fdata%2Fsegreto")
+    assert livetv_site == [] and [item.label for _, item, _ in listed()] == ["Pagina non di LiveTV"]
+
+
+def test_guardato_da_live_soccer_tiene_il_nome_vecchio(addon, engine_on):
+    addon.store().add_history(ID1, "Eleven Sports 2 HD [PL]")
+    addon.store().add_history(ID2, "Altro")
+    engine_on["stats"].append(st("dl", 5, 3 * 1024 * 1024))
+    addon.router(f"?azione=guarda&id={ID1}")  # dalla pagina della partita: senza nome
+    assert [(e["id"], e["nome"]) for e in addon.store().history()] == [(ID1, "Eleven Sports 2 HD [PL]"),
+                                                                      (ID2, "Altro")]  # in cima, senza doppioni
