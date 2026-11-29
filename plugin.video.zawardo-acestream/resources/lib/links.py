@@ -1,6 +1,6 @@
 """
-Link Ace Stream in un testo: ID (40 cifre esadecimali) e nome, da una pagina HTML, da una lista M3U o da testo
-semplice. Il nome viene dal testo intorno al link: la riga #EXTINF di una M3U, il testo o gli attributi (data-name,
+Link Ace Stream in un testo: ID (40 cifre esadecimali) e nome, da una pagina HTML, da una lista M3U, da testo
+semplice o da JSON (una lista di {"id", "nome"}, come preferiti.json; anche "name"/"title", "url"/"link"). Il nome viene dal testo intorno al link: la riga #EXTINF di una M3U, il testo o gli attributi (data-name,
 title) della riga di tabella o della voce di elenco che contiene il link, o la riga di testo. Ogni ID una volta sola,
 nell'ordine in cui compare.
 
@@ -9,6 +9,7 @@ Forme di link riconosciute: acestream://ID, ...getstream?id=ID (anche infohash=)
 """
 
 import html
+import json
 import re
 
 ID_RE = re.compile(r"(?<![0-9a-f])[0-9a-f]{40}(?![0-9a-f])", re.I)
@@ -100,10 +101,35 @@ def _from_text(text):
     return found
 
 
+def _from_json(text):
+    """[(nome, ID)] se il testo è JSON: una lista di voci (o un oggetto con la lista in "preferiti"/"canali"/...)
+    con l'ID o il link e il nome; None se non è JSON."""
+    try:
+        data = json.loads(text)
+    except ValueError:
+        return None
+    if isinstance(data, dict):
+        data = next((v for v in data.values() if isinstance(v, list)), [])
+    found = []
+    for entry in data if isinstance(data, list) else []:
+        if isinstance(entry, str):
+            entry = {"id": entry}
+        if not isinstance(entry, dict):
+            continue
+        content_id = normalize(" ".join(str(entry.get(k) or "") for k in ("id", "url", "link", "content_id")))
+        if content_id:
+            name = next((str(entry[k]) for k in ("nome", "name", "title", "titolo") if entry.get(k)), "")
+            found.append((name, content_id))
+    return found
+
+
 def parse(text):
     """[(nome, ID)] dei link nel testo; il nome manca ("") se dal testo non si capisce."""
     text = text or ""
-    if "#EXTINF" in text.upper():
+    raw = _from_json(text) if text.lstrip()[:1] in "[{" else None
+    if raw is not None:
+        pass
+    elif "#EXTINF" in text.upper():
         raw = _from_m3u(text)
     elif re.search(r"<(?:a|tr|td|li|div|span|table)\b", text, re.I):
         raw = _from_html(text)

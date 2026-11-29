@@ -66,6 +66,10 @@ stesso repository (Add-on video → **Zawardo XDCC Direct**).
 - **Menu:** preferiti (tenendo premuto OK: rinomina, sposta su/giù/in cima, togli), cronologia (col nome che dà il motore) e «Importa link»: da un file (pagina HTML, lista M3U,
   testo; per esempio mandato alla TV con LocalSend) legge i link `acestream://` col loro nome e fa scegliere quali
   mettere nei preferiti. Scrivere un ID a mano serve solo per le prove.
+- **Preferiti da Telegram:** una lista condivisa che gli amministratori del bot LVI caricano mandandogli il file
+  (HTML, M3U, testo o JSON) con la didascalia `/xdcc ace`. L'addon, collegato a Telegram come gli altri
+  («Collega a Telegram», poi `/xdcc kodi CODICE`), la rilegge al massimo una volta l'ora o con «Aggiorna»; dalla
+  lista si guarda e si copia un canale nei propri preferiti.
 - **Da altri addon:** `plugin://plugin.video.zawardo-acestream/?azione=guarda&id=ID`, oppure nella forma di Horus
   `?action=play&id=ID`.
 

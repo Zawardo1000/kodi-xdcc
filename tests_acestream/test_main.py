@@ -30,7 +30,7 @@ def st(status, peers=0, downloaded=0, speed=0):
 def test_menu(addon):
     addon.router("")
     labels = [item.label for _, item, _ in listed()]
-    assert labels == ["Preferiti", "Cronologia", "Importa link (pagina, lista M3U, testo)",
+    assert labels == ["Preferiti", "Preferiti da Telegram", "Cronologia", "Importa link (pagina, lista M3U, testo)",
                       "Motore Outpace: solo su Android", "Apri un ID o un link (prova)", "Impostazioni"]
 
 
@@ -170,3 +170,91 @@ def test_indirizzi_come_horus(addon, monkeypatch):
     addon.router(f"?action=play&url=acestream://{ID1}&title=Partita")
     addon.router(f"?action=play&id={ID2.upper()}")
     assert seen == [(ID1, "Partita"), (ID2, "")]
+
+
+class FakeRemote:
+    """Il server finto: la lista condivisa (o un errore) e il collegamento (risposte in fila)."""
+
+    def __init__(self, data=None, error=None, pair_answers=()):
+        self.data, self.error, self.pair_answers, self.calls = data, error, list(pair_answers), []
+
+    def ace_list(self):
+        self.calls.append("lista")
+        if self.error:
+            raise self.error
+        return self.data
+
+    def pair_start(self, device):
+        self.calls.append(("inizio", device))
+        return {"codice": "ABC123", "token": "t", "scade_tra": 600}
+
+    def pair_status(self, code, token):
+        return self.pair_answers.pop(0)
+
+
+@pytest.fixture
+def server(addon, monkeypatch):
+    fake = FakeRemote({"lista": f"Uno acestream://{ID1}\nDue acestream://{ID2}", "file": "canali.txt",
+                       "aggiornata": "29/11/2026 09:10"})
+    monkeypatch.setattr(addon, "remote", lambda with_key=True: fake)
+    fake_kodi.settings["chiave"] = "k"
+    return fake
+
+
+def test_telegram_non_collegato(addon):
+    addon.router("?azione=telegram")
+    assert [item.label for _, item, _ in listed()] == ["Collega a Telegram (codice da mandare al bot)"]
+
+
+def test_telegram_lista(addon, server):
+    addon.store().add_favorites([("Già mio", ID2)])
+    addon.router("?azione=telegram")
+    items = listed()
+    assert [item.label for _, item, _ in items] == ["Uno", "Due", "Aggiorna da Telegram · aggiornata il 29/11/2026 09:10"]
+    assert items[0][1].props["IsPlayable"] == "true" and f"id={ID1}" in items[0][0]
+    assert [label for label, _ in items[0][1].props["menu"]] == ["Aggiungi ai preferiti"]
+    assert items[1][1].props["menu"] == []  # già nei preferiti
+    addon.router("?azione=telegram")  # entro un'ora: dalla memoria, senza chiedere al server
+    assert server.calls == ["lista"]
+    addon.router("?azione=telegram_aggiorna")
+    assert server.calls == ["lista", "lista"]
+
+
+def test_telegram_server_che_non_risponde(addon, server):
+    addon.router("?azione=telegram")
+    server.error = addon.RemoteError(0, "Server non raggiungibile (timeout)")
+    addon.router("?azione=telegram_aggiorna")
+    assert [item.label for _, item, _ in listed()][:2] == ["Uno", "Due"]  # l'ultima lista letta
+    assert ("notification", "Server non raggiungibile (timeout)") in fake_kodi.calls
+    server.error = addon.RemoteError(401, "Kodi non collegato")
+    addon.router("?azione=telegram_aggiorna")
+    assert [item.label for _, item, _ in listed()][-1] == "Collega a Telegram"
+
+
+def test_telegram_lista_vuota(addon, server):
+    server.data = {"lista": "", "file": "", "aggiornata": ""}
+    addon.router("?azione=telegram")
+    assert [item.label for _, item, _ in listed()] == [
+        "Nessuna lista: la caricano gli amministratori del bot (/xdcc ace)", "Aggiorna da Telegram"]
+
+
+def test_collega_a_telegram(addon, server):
+    fake_kodi.settings["chiave"] = ""
+    fake_kodi.labels["System.FriendlyName"] = "Xiaomi (192.168.0.99)"
+    server.pair_answers = [{"stato": "attesa"}, {"stato": "ok", "chiave": "nuova", "utente": 42}]
+    addon.router("?azione=collega")
+    assert fake_kodi.settings["chiave"] == "nuova" and fake_kodi.settings["utente_telegram"] == "42"
+    assert server.calls[0] == ("inizio", "Zawardo AceStream · Xiaomi")  # senza l'IP di casa
+    assert ("notification", "Collegato a Telegram") in fake_kodi.calls
+    assert any("/xdcc kodi ABC123" in c[1] for c in fake_kodi.calls if c[0] == "progress")
+
+
+def test_collega_codice_scaduto(addon, server):
+    server.pair_answers = [{"stato": "scaduto"}]
+    addon.router("?azione=collega")
+    assert ("ok", "Codice scaduto: riprova da «Collega a Telegram».") in fake_kodi.calls
+
+
+def test_menu_con_telegram(addon):
+    addon.router("")
+    assert [item.label for _, item, _ in listed()][:3] == ["Preferiti", "Preferiti da Telegram", "Cronologia"]

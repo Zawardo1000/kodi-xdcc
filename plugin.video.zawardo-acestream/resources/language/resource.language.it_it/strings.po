@@ -43,3 +43,31 @@ msgstr "Porta locale del motore"
 msgctxt "#30007"
 msgid "Only on 127.0.0.1. Not 6878, used by the official Ace Stream app."
 msgstr "Solo su 127.0.0.1. Non la 6878, usata dall'app ufficiale Ace Stream."
+
+msgctxt "#30010"
+msgid "Telegram"
+msgstr "Telegram"
+
+msgctxt "#30011"
+msgid "List shared by the bot"
+msgstr "Lista condivisa dal bot"
+
+msgctxt "#30012"
+msgid "Link to Telegram"
+msgstr "Collega a Telegram"
+
+msgctxt "#30013"
+msgid "Linked Telegram user (id)"
+msgstr "Utente Telegram collegato (id)"
+
+msgctxt "#30014"
+msgid "Filled in by «Link to Telegram»."
+msgstr "Lo compila «Collega a Telegram»."
+
+msgctxt "#30015"
+msgid "Key from the bot"
+msgstr "Chiave del bot"
+
+msgctxt "#30016"
+msgid "Server address"
+msgstr "Indirizzo del server"

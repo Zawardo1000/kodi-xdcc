@@ -1,6 +1,46 @@
 <?xml version="1.0" encoding="utf-8" standalone="yes"?>
 <settings version="1">
     <section id="plugin.video.zawardo-acestream">
+        <category id="telegram" label="30010">
+            <group id="1" label="30011">
+                <setting id="collega" type="action" label="30012">
+                    <level>0</level>
+                    <data>RunPlugin(plugin://plugin.video.zawardo-acestream/?azione=collega)</data>
+                    <control type="button" format="action">
+                        <close>true</close>
+                    </control>
+                </setting>
+                <setting id="utente_telegram" type="string" label="30013" help="30014">
+                    <level>0</level>
+                    <default></default>
+                    <constraints>
+                        <allowempty>true</allowempty>
+                    </constraints>
+                    <enable>false</enable>
+                    <control type="edit" format="string">
+                        <heading>30013</heading>
+                    </control>
+                </setting>
+                <setting id="chiave" type="string" label="30015">
+                    <level>0</level>
+                    <default></default>
+                    <constraints>
+                        <allowempty>true</allowempty>
+                    </constraints>
+                    <control type="edit" format="string">
+                        <heading>30015</heading>
+                        <hidden>true</hidden>
+                    </control>
+                </setting>
+                <setting id="server" type="string" label="30016">
+                    <level>2</level>
+                    <default>https://xdcc.zawardo.duckdns.org</default>
+                    <control type="edit" format="string">
+                        <heading>30016</heading>
+                    </control>
+                </setting>
+            </group>
+        </category>
         <category id="motore" label="30000">
             <group id="1" label="30001">
                 <setting id="attesa" type="integer" label="30002" help="30003">

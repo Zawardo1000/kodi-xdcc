@@ -2,9 +2,17 @@
 Addon Kodi Zawardo AceStream: stream Ace Stream col motore Outpace dentro Kodi (nessuna app esterna). Il motore lo
 gestisce il servizio (service.py): qui menu, preferiti, cronologia, importazione dei link e l'attesa prima del video.
 
+«Preferiti da Telegram»: la lista condivisa che gli amministratori del bot LVI caricano da Telegram (/xdcc ace),
+letta dal server (resources/lib/remote.py) con la chiave che il Kodi riceve collegandosi a Telegram (/xdcc kodi
+CODICE, come gli altri addon). Si rilegge al massimo una volta l'ora (TELEGRAM_EVERY) o con «Aggiorna»; l'ultima
+letta resta in telegram.json, così si vede anche col server che non risponde. Si cambia solo da Telegram: qui si
+guarda e se ne copia un canale nei preferiti.
+
 Percorsi (plugin://plugin.video.zawardo-acestream/?azione=...):
 - (nessuna)                      menu principale
 - preferiti / cronologia         gli stream salvati e quelli guardati (i più recenti prima)
+- telegram / telegram_aggiorna   la lista condivisa da Telegram (e rileggerla subito)
+- collega                        collega questo Kodi a Telegram (codice da mandare al bot)
 - importa                        legge i link Ace Stream da un file (pagina HTML, lista M3U, testo) e fa scegliere
                                  quali mettere nei preferiti, col loro nome
 - guarda&id=...[&nome=...]       avvia il motore se serve, aspetta i peer e i primi dati, poi apre il video; anche
@@ -16,7 +24,10 @@ Percorsi (plugin://plugin.video.zawardo-acestream/?azione=...):
 - impostazioni
 """
 
+import json
+import os
 import random
+import re
 import sys
 import time
 from urllib.parse import parse_qsl, urlencode
@@ -28,6 +39,7 @@ import xbmcplugin
 import xbmcvfs
 
 from resources.lib import ace, engine, links
+from resources.lib.remote import DEFAULT_SERVER, Remote, RemoteError
 from resources.lib.store import Store
 
 ADDON = xbmcaddon.Addon()
@@ -40,8 +52,10 @@ _ENGINE_TIMEOUT = 300  # secondi: la prima volta il motore si scarica (circa 5 M
 _PEERS_TIMEOUT = 90  # senza dati per tanto: lo stream non c'è o nessuno lo trasmette
 READY_BYTES = 2 * 1024 * 1024  # dati del motore prima di aprire il video (Kodi molla dopo ~20 s senza dati)
 _READY_AFTER = 15  # ... o, se scarica ma piano, dopo tanti secondi dal primo dato
-_IMPORT_MASK = ".html|.htm|.txt|.m3u|.m3u8"
+_IMPORT_MASK = ".html|.htm|.txt|.m3u|.m3u8|.json"
 _ANDROID_DOWNLOADS = "/storage/emulated/0/Download/"
+TELEGRAM_EVERY = 3600  # secondi tra una lettura e l'altra della lista da Telegram
+_PAIR_POLL = 3
 
 
 def plugin_url(**params):
@@ -58,6 +72,15 @@ def store():
 
 def refresh():
     xbmc.executebuiltin("Container.Refresh")
+
+
+def profile_path(name):
+    return os.path.join(xbmcvfs.translatePath(ADDON.getAddonInfo("profile")), name)
+
+
+def remote(with_key=True):
+    return Remote(ADDON.getSetting("server").strip() or DEFAULT_SERVER,
+                  ADDON.getSetting("chiave") if with_key else "")
 
 
 # ---- motore (lo gestisce il servizio) ----
@@ -197,6 +220,7 @@ def main_menu():
     favorites, history = len(s.favorites()), len(s.history())
     end([
         folder(f"Preferiti ({favorites})" if favorites else "Preferiti", azione="preferiti"),
+        folder("Preferiti da Telegram", azione="telegram"),
         folder("Cronologia", azione="cronologia"),
         action("Importa link (pagina, lista M3U, testo)", azione="importa"),
         action(engine_label(), azione="motore"),
@@ -237,6 +261,117 @@ def show_history():
                  ("Svuota la cronologia", run(azione="cron_svuota"))]
         items.append(playable(e, menu))
     end(items)
+
+
+# ---- preferiti da Telegram ----
+
+def _read_cache():
+    try:
+        with open(profile_path("telegram.json"), encoding="utf-8") as f:
+            data = json.load(f)
+        return data if isinstance(data, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def _write_cache(data):
+    os.makedirs(os.path.dirname(profile_path("telegram.json")), exist_ok=True)
+    tmp = profile_path("telegram.json.tmp")
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(data, f, ensure_ascii=False)
+    os.replace(tmp, profile_path("telegram.json"))
+
+
+def telegram_list(force=False):
+    """La lista da Telegram: (dati, problema). Si rilegge dal server se è vecchia (o con force); se il server non
+    risponde resta l'ultima letta, col problema da mostrare."""
+    cache = _read_cache()
+    if not force and time.time() - cache.get("letto", 0) < TELEGRAM_EVERY:
+        return cache, ""
+    try:
+        data = remote().ace_list()
+    except RemoteError as e:
+        if e.status == 401:
+            return cache, "Kodi non collegato o non più autorizzato: ricollegalo a Telegram."
+        return cache, e.message
+    cache = {"lista": str(data.get("lista") or ""), "file": str(data.get("file") or ""),
+             "aggiornata": str(data.get("aggiornata") or ""), "letto": time.time()}
+    _write_cache(cache)
+    return cache, ""
+
+
+def show_telegram(force=False):
+    if not ADDON.getSetting("chiave"):
+        end([action("Collega a Telegram (codice da mandare al bot)", azione="collega")], content="files")
+        return
+    data, problem = telegram_list(force)
+    if problem:
+        xbmcgui.Dialog().notification(TITLE, problem, xbmcgui.NOTIFICATION_ERROR, 6000)
+    s = store()
+    items = []
+    for name, content_id in links.parse(data.get("lista", "")):
+        entry = {"id": content_id, "nome": name or links.default_name(content_id)}
+        menu = [] if s.is_favorite(content_id) else [
+            ("Aggiungi ai preferiti", run(azione="pref_aggiungi", id=content_id, nome=entry["nome"]))]
+        items.append(playable(entry, menu))
+    when = f" · aggiornata il {data['aggiornata']}" if data.get("aggiornata") else ""
+    if not items:
+        items.append(action("Nessuna lista: la caricano gli amministratori del bot (/xdcc ace)",
+                            azione="telegram_aggiorna"))
+    items.append(action(f"Aggiorna da Telegram{when}", azione="telegram_aggiorna"))
+    if problem.startswith("Kodi non collegato"):
+        items.append(action("Collega a Telegram", azione="collega"))
+    end(items)
+
+
+def device_label():
+    """Il nome di questo Kodi su Telegram: l'addon e il nome del dispositivo in Kodi, senza l'IP di casa."""
+    friendly = re.sub(r"\s*\(.*?\)", "", xbmc.getInfoLabel("System.FriendlyName")).strip()
+    friendly = "" if re.search(r"\d+\.\d+\.\d+\.\d+", friendly) else friendly
+    return f"Zawardo AceStream · {friendly}" if friendly and friendly.lower() != "kodi" else "Zawardo AceStream"
+
+
+def pair():
+    """Collega questo Kodi a Telegram: il server dà un codice, la persona scrive al bot "/xdcc kodi CODICE" e qui
+    arriva la chiave. Niente da digitare col telecomando."""
+    api = remote(with_key=False)
+    try:
+        started = api.pair_start(device_label())
+    except RemoteError as e:
+        xbmcgui.Dialog().ok(TITLE, e.message)
+        return False
+    code, token, lifetime = started["codice"], started["token"], int(started.get("scade_tra") or 600)
+    deadline = time.time() + lifetime
+    monitor = xbmc.Monitor()
+    dialog = xbmcgui.DialogProgress()
+    dialog.create("Collega a Telegram", f"Scrivi al bot LVI su Telegram:\n[B]/xdcc kodi {code}[/B]")
+    try:
+        while time.time() < deadline:
+            if dialog.iscanceled():
+                return False
+            status = api.pair_status(code, token)
+            if status.get("stato") == "ok":
+                ADDON.setSetting("chiave", status["chiave"])
+                if status.get("utente"):
+                    ADDON.setSetting("utente_telegram", str(status["utente"]))
+                xbmcgui.Dialog().notification(TITLE, "Collegato a Telegram")
+                refresh()
+                return True
+            if status.get("stato") == "scaduto":
+                break
+            left = deadline - time.time()
+            dialog.update(int(100 * (1 - left / lifetime)),
+                          f"Scrivi al bot LVI su Telegram:\n[B]/xdcc kodi {code}[/B]\n"
+                          f"Il codice vale ancora {int(left // 60) + 1} min.")
+            if monitor.waitForAbort(_PAIR_POLL):
+                return False
+    except RemoteError as e:
+        xbmcgui.Dialog().ok(TITLE, e.message)
+        return False
+    finally:
+        dialog.close()
+    xbmcgui.Dialog().ok(TITLE, "Codice scaduto: riprova da «Collega a Telegram».")
+    return False
 
 
 # ---- importazione e menu ----
@@ -305,6 +440,12 @@ def router(paramstring):
         show_favorites()
     elif act == "cronologia":
         show_history()
+    elif act == "telegram":
+        show_telegram()
+    elif act == "telegram_aggiorna":
+        show_telegram(force=True)
+    elif act == "collega":
+        pair()
     elif act == "importa":
         import_links()
     elif act == "apri":

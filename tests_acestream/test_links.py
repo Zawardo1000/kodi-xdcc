@@ -57,3 +57,13 @@ def test_forme_dell_id():
         assert links.normalize(text) == ID1, text
     assert links.normalize("acestream://123") == "" and links.normalize("") == ""
     assert links.default_name(ID1) == "Canale aaaaaaaa"
+
+
+def test_json():
+    """Una lista JSON (come preferiti.json, o con altri nomi dei campi), anche dentro un oggetto."""
+    import json
+    assert links.parse(json.dumps([{"id": ID1, "nome": "Uno", "aggiunto": 1}, {"url": f"acestream://{ID2}",
+                                                                                "name": "Due"}, {"nome": "senza id"}])) == [
+        ("Uno", ID1), ("Due", ID2)]
+    assert links.parse(json.dumps({"canali": [{"link": ID3.upper(), "title": "Tre"}, ID4]})) == [("Tre", ID3), ("", ID4)]
+    assert links.parse("[non è json acestream://" + ID1 + "]") == [("[non è json ]", ID1)]  # testo con le quadre
