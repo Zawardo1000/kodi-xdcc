@@ -18,9 +18,10 @@ def engine_on(addon, monkeypatch):
     stats = []
     monkeypatch.setattr(ace, "start_stream", lambda port, cid: dict(STREAM))
     monkeypatch.setattr(ace, "stat", lambda url: stats.pop(0) if len(stats) > 1 else stats[0])
-    stopped = []
+    stopped, closed = [], []
     monkeypatch.setattr(ace, "stop", stopped.append)
-    return {"stats": stats, "stopped": stopped}
+    monkeypatch.setattr(ace, "close", lambda port, cid: closed.append((port, cid)))
+    return {"stats": stats, "stopped": stopped, "closed": closed}
 
 
 def st(status, peers=0, downloaded=0, speed=0):
@@ -43,6 +44,7 @@ def test_guarda(addon, engine_on):
     updates = [c[2] for c in fake_kodi.calls if c[0] == "update"]
     assert any("Cerco i peer" in u for u in updates) and any("Peer: 3" in u for u in updates)
     assert fake_kodi.window["zawardoace.cmd:" + STREAM["playback_url"]] == STREAM["command_url"]  # per il servizio
+    assert fake_kodi.window["zawardoace.cid:" + STREAM["playback_url"]] == ID1
     import json
     opened = json.loads(fake_kodi.window["zawardoace.aperto"])  # il servizio controlla che Kodi lo faccia partire
     assert opened["url"] == STREAM["playback_url"] and opened["nome"] == "Canale dal motore"
@@ -73,7 +75,19 @@ def test_annullato_mentre_aspetta(addon, engine_on):
     fake_kodi.answers["canceled"] = [False, True]
     addon.router(f"?azione=guarda&id={ID1}")
     assert resolved()[0] is False and engine_on["stopped"] == [STREAM["command_url"]]
+    assert engine_on["closed"] == [(6888, ID1)]  # la diretta si chiude: riaprendola si riparte con la riserva
     assert addon.store().history() == []
+
+
+def test_annullato_lo_stesso_canale_che_va(addon, engine_on, monkeypatch):
+    playing = "http://127.0.0.1:6888/ace/r/vecchio"
+    fake_kodi.window["zawardoace.cid:" + playing] = ID1
+    monkeypatch.setattr(fake_kodi.Player, "isPlaying", lambda self: True)
+    monkeypatch.setattr(fake_kodi.Player, "getPlayingFile", lambda self: playing)
+    engine_on["stats"].append(st("prebuf"))
+    fake_kodi.answers["canceled"] = [False, True]
+    addon.router(f"?azione=guarda&id={ID1}")  # lo stesso canale riaperto mentre lo si guarda, poi annullato
+    assert engine_on["stopped"] == [STREAM["command_url"]] and engine_on["closed"] == []  # quello che va resta
 
 
 def test_nessun_dato(addon, engine_on, monkeypatch):

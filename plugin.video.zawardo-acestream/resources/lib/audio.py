@@ -6,8 +6,9 @@ avvio e a ogni ripartenza di uno stream, lo faceva più volte di fila (sfasament
 
 Vale solo per i canali di questo addon. Prima di passare il video a Kodi l'addon (main.py) salva le impostazioni
 audio di Kodi in audio.json, nella cartella dati, e mette le sue (stereo()); il servizio le rimette com'erano
-(restore()) appena non si guarda più un nostro canale, all'uscita da Kodi e, se Kodi si è chiuso male (crash, chiuso
-da Android), al suo avvio successivo: il file resta finché non sono state rimesse.
+(restore()) appena non si guarda più un nostro canale, all'uscita da Kodi (se fa in tempo: su Android Kodi chiude il
+processo un paio di secondi dopo, e salva le impostazioni com'erano in quel momento) e, se non le ha rimesse (uscita,
+crash, chiuso da Android), al suo avvio successivo: il file resta finché non sono state rimesse. Provato sulla Xiaomi.
 """
 
 import json

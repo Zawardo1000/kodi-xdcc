@@ -150,6 +150,16 @@ def wait_stream(dialog, stream):
             return False
 
 
+def playing_channel(content_id):
+    """Kodi sta riproducendo questo canale (dal nostro motore)?"""
+    try:
+        player = xbmc.Player()
+        playing = player.getPlayingFile() if player.isPlaying() else ""
+    except RuntimeError:
+        return False
+    return bool(playing) and xbmcgui.Window(10000).getProperty(P + "cid:" + playing) == content_id
+
+
 def watch(content_id, name=""):
     if not content_id:
         xbmcgui.Dialog().ok(TITLE, "Link Ace Stream non valido.")
@@ -157,7 +167,7 @@ def watch(content_id, name=""):
         return
     dialog = xbmcgui.DialogProgress()
     dialog.create(TITLE, "Avvio il motore…")
-    stream, ok = None, False
+    stream, ok, port = None, False, None
     try:
         port = request_engine(dialog)
         if port is not None:
@@ -172,12 +182,15 @@ def watch(content_id, name=""):
     if not ok:
         if stream:
             ace.stop(stream["command_url"])
+            if not playing_channel(content_id):  # rilanciato mentre lo si guardava: quello che va resta
+                ace.close(port, content_id)
         xbmcplugin.setResolvedUrl(HANDLE, False, xbmcgui.ListItem())
         return
     name = name or store().name_of(content_id) or stream["title"] or links.default_name(content_id)
     store().add_history(content_id, name)
     home = xbmcgui.Window(10000)
     home.setProperty(P + "cmd:" + stream["playback_url"], stream["command_url"])  # per il servizio
+    home.setProperty(P + "cid:" + stream["playback_url"], content_id)
     home.setProperty(P + "aperto", json.dumps({"t": time.time(), "url": stream["playback_url"], "nome": name,
                                                "stat": stream["stat_url"]}))
     try:  # stereo senza passthrough (resources/lib/audio.py); dopo «aperto», se no il servizio lo rimetterebbe subito

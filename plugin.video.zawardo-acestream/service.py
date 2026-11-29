@@ -11,6 +11,9 @@ Parla con l'addon (main.py) con le proprietà della finestra principale:
   riprodurlo lo si ferma nel motore: finché il collegamento resta aperto Kodi impiega una ventina di secondi a
   chiudere il lettore (misurato sulla Xiaomi: 23 s, 0,2 s con lo stream già fermo nel motore), e il suo avviso di
   fine visione arriva solo dopo. Uno per stream: cambiando canale si ferma il vecchio, non il nuovo;
+- zawardoace.cid:<indirizzo del video>: il suo canale. Fermato lo stream, la diretta si chiude anche nel motore
+  (ace.close), che se no la terrebbe aperta 30 s: riaprendola si ripartirebbe senza la riserva iniziale. Non se lo
+  stesso canale è quello che Kodi riproduce o sta aprendo (rilanciato mentre lo si guardava);
 - zawardoace.vivo: l'addon ci scrive l'ora mentre aspetta che lo stream parta (il motore non si spegne intanto);
 - zawardoace.aperto: lo stream appena passato a Kodi (JSON: quando, indirizzo, nome, stato). Se Kodi non lo fa
   partire (nessun onAVStarted: a volte torna alla lista senza dire niente) lo si dice e si scrive nel log com'era il
@@ -174,10 +177,27 @@ class Service:
 
     def _stop_stream(self, playback_url):
         command = self.home.getProperty(P + "cmd:" + playback_url)
-        if command:
-            self.home.clearProperty(P + "cmd:" + playback_url)
-            self.stopper = threading.Thread(target=ace.stop, args=(command,), daemon=True)
+        content_id = self.home.getProperty(P + "cid:" + playback_url)
+        self.home.clearProperty(P + "cmd:" + playback_url)
+        self.home.clearProperty(P + "cid:" + playback_url)
+        close = bool(content_id) and content_id not in self._channels_in_use() and self.engine.port
+        if command or close:
+            self.stopper = threading.Thread(target=self._end_stream, daemon=True,
+                                            args=(command, self.engine.port if close else None, content_id))
             self.stopper.start()
+
+    def _channels_in_use(self):
+        """I canali che Kodi riproduce o sta aprendo: la loro diretta nel motore non va chiusa."""
+        opened = self._opened() or {}
+        urls = [url for url in (self._playing(), opened.get("url", "")) if url]
+        return {self.home.getProperty(P + "cid:" + url) for url in urls} - {""}
+
+    @staticmethod
+    def _end_stream(command, port, content_id):
+        if command:
+            ace.stop(command)
+        if port:
+            ace.close(port, content_id)
 
     def _start(self, request):
         try:
@@ -260,11 +280,13 @@ class Service:
         self.last_use = self.now()
 
     def shutdown(self):
+        # l'audio per primo: Kodi su Android chiude il processo un paio di secondi dopo l'uscita (visto sulla Xiaomi:
+        # col motore da spegnere prima non ci si arrivava). Se non riesce resta audio.json: al prossimo avvio
+        self.sound_retry = 0.0
+        self._restore_audio()
         if self.worker is not None:
             self.worker.join(20)
         self.engine.stop()
-        self.sound_retry = 0.0
-        self._restore_audio()  # se non riesce (Kodi che si chiude), resta audio.json: al prossimo avvio
         for key in ("stato", "porta", "messaggio", "risposta"):
             self.home.clearProperty(P + key)
 

@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<addon id="plugin.video.zawardo-acestream" name="Zawardo AceStream" version="0.4.0" provider-name="zawardo">
+<addon id="plugin.video.zawardo-acestream" name="Zawardo AceStream" version="0.4.1" provider-name="zawardo">
     <requires>
         <import addon="xbmc.python" version="3.0.1"/>
         <import addon="script.module.certifi" optional="true"/>
@@ -15,7 +15,8 @@
         <description lang="en_GB">Favourites, history and import of Ace Stream links from a page, an M3U list or text. The engine is Outpace (open source, AGPL-3.0): the add-on downloads it from GitHub with checksum verification, keeps it up to date, runs it only while watching and stops it right after. Android, Linux and Windows.</description>
         <platform>android linux windows</platform>
         <license>Uso privato</license>
-        <news>0.4.0: il motore scarica da 8 peer insieme (prima 4: blocchi quando smettevano di mandare), impostabile, e se si fermano tutti ne cerca altri dopo 6 secondi invece di 12; audio dei canali in stereo decodificato da Kodi, senza passthrough (niente più microblocchi all'avvio), e a fine visione le impostazioni audio di Kodi tornano com'erano (anche dopo un crash, al riavvio); se Kodi non fa partire uno stream lo dice invece di tornare alla lista in silenzio; resta anche il log del motore della volta prima.
+        <news>0.4.1: rilanciando un canale appena fermato si riparte con i 30 secondi di riserva (prima il motore riprendeva la diretta ancora aperta, senza riserva: blocchi a ogni intoppo dei peer).
+0.4.0: il motore scarica da 8 peer insieme (prima 4: blocchi quando smettevano di mandare), impostabile, e se si fermano tutti ne cerca altri dopo 6 secondi invece di 12; audio dei canali in stereo decodificato da Kodi, senza passthrough (niente più microblocchi all'avvio), e a fine visione le impostazioni audio di Kodi tornano com'erano (anche dopo un crash, al riavvio); se Kodi non fa partire uno stream lo dice invece di tornare alla lista in silenzio; resta anche il log del motore della volta prima.
 0.3.1: il motore parte anche con l'app ufficiale Ace Stream accesa (porte proprie, non più la 8621) o con la sua porta occupata.
 0.3.0: anche su Windows e Linux (anche LibreELEC/CoreELEC): il motore Outpace per quei sistemi, scaricato e aggiornato allo stesso modo.
 0.2.0: «Preferiti da Telegram»: la lista condivisa che gli amministratori caricano sul bot (/xdcc ace); collegamento a Telegram come negli altri addon.

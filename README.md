@@ -71,7 +71,9 @@ stesso repository (Add-on video → **Zawardo XDCC Direct**).
 - **Audio:** durante i canali Kodi va in stereo e decodifica lui l'audio, senza passthrough: in passthrough, per
   rimettere a posto la sincronia, fermava l'audio per un attimo più volte di fila (microblocchi per i primi
   15-30 secondi). Le impostazioni audio di prima si salvano e tornano appena non si guarda più un canale,
-  all'uscita da Kodi o, dopo un crash, al suo riavvio.
+  all'uscita da Kodi (se fa in tempo) o, se non sono tornate (uscita, crash), al suo avvio successivo.
+- **Fine visione:** la diretta si chiude anche nel motore, così riaprendo il canale si riparte con i 30 secondi di
+  riserva (il motore, da solo, la terrebbe aperta 30 secondi e la ridarebbe senza riserva).
 - **Menu:** preferiti (tenendo premuto OK: rinomina, sposta su/giù/in cima, togli), cronologia (col nome che dà il motore) e «Importa link»: da un file (pagina HTML, lista M3U,
   testo; per esempio mandato alla TV con LocalSend) legge i link `acestream://` col loro nome e fa scegliere quali
   mettere nei preferiti. Scrivere un ID a mano serve solo per le prove.

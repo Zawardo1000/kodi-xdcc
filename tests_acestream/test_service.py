@@ -171,6 +171,7 @@ def watching(svc, monkeypatch):
     svc.player = Player()
     stopped = []
     monkeypatch.setattr(service.ace, "stop", stopped.append)
+    monkeypatch.setattr(service.ace, "close", lambda port, cid: stopped.append(("close", port, cid)))
     fake_kodi.window.update({"zawardoace.cmd:" + A: "cmd-a", "zawardoace.cmd:" + B: "cmd-b"})
     return stopped
 
@@ -201,6 +202,28 @@ def test_cambio_canale(svc, watching):
     assert watching == ["cmd-a"] and fake_kodi.window["zawardoace.cmd:" + B] == "cmd-b"
     play(svc, B, 60)
     assert svc.engine.on and watching == ["cmd-a"]
+
+
+A2 = "http://127.0.0.1:6888/ace/r/aaa2"  # lo stesso canale di A, riaperto
+
+
+def test_diretta_chiusa_nel_motore(svc, watching):
+    fake_kodi.window.update({"zawardoace.cid:" + A: "cid-a", "zawardoace.cid:" + B: "cid-b"})
+    play(svc, A)
+    play(svc, B)  # cambio canale: A si ferma e la sua diretta si chiude
+    assert watching == ["cmd-a", ("close", 6888, "cid-a")] and "zawardoace.cid:" + A not in fake_kodi.window
+    play(svc, "")
+    assert watching[-2:] == ["cmd-b", ("close", 6888, "cid-b")]
+
+
+def test_stesso_canale_rilanciato(svc, watching):
+    fake_kodi.window.update({"zawardoace.cid:" + A: "cid-a", "zawardoace.cmd:" + A2: "cmd-a2",
+                             "zawardoace.cid:" + A2: "cid-a"})
+    play(svc, A)
+    play(svc, A2)  # lo stesso canale riaperto mentre lo si guardava: il vecchio indirizzo si ferma...
+    assert watching == ["cmd-a"]  # ...ma la diretta resta, la usa quello nuovo
+    play(svc, "")
+    assert watching == ["cmd-a", "cmd-a2", ("close", 6888, "cid-a")]
 
 
 def test_video_non_nostri(svc, watching):

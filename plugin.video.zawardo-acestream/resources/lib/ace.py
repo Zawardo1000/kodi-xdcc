@@ -1,7 +1,7 @@
 """
 API del motore compatibile con quella di Ace Stream (Outpace la ha accesa con OUTPACE_ACE_COMPAT): si chiede lo
 stream in JSON e si ottengono gli indirizzi per guardarlo (MPEG-TS), per lo stato (peer, velocità, scaricato) e per
-i comandi (stop). Solo 127.0.0.1, senza proxy.
+i comandi (stop); la diretta si chiude con l'API sua (close). Solo 127.0.0.1, senza proxy.
 """
 
 import json
@@ -43,6 +43,18 @@ def stat(stat_url, timeout=5):
     response = _get_json(stat_url, timeout)
     return {"status": str(response.get("status") or ""), "peers": int(response.get("peers") or 0),
             "speed_down": float(response.get("speed_down") or 0), "downloaded": int(response.get("downloaded") or 0)}
+
+
+def close(port, content_id, timeout=5):
+    """Chiude la diretta nel motore. Lo stop toglie solo il permesso di guardarla: senza spettatori il motore la
+    tiene aperta altri 30 s, e chi la riapre in quel tempo la prende al punto in cui è, senza i 30 s di riserva
+    iniziale (Kodi senza margine: ogni intoppo dei peer diventa un blocco). Errori ignorati (404: già chiusa)."""
+    request = urllib.request.Request(f"http://127.0.0.1:{port}/streams/ace/cid:{content_id}", method="DELETE")
+    try:
+        with _LOCAL.open(request, timeout=timeout):
+            pass
+    except OSError:
+        pass
 
 
 def stop(command_url, timeout=5):
