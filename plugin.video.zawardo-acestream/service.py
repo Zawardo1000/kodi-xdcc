@@ -147,10 +147,10 @@ class Service:
 
     def _start(self, request):
         try:
-            port = self.port()
-            if self.engine.running() and self.engine.port == port and self.engine.healthy(port):
-                pass
+            if self.engine.running() and self.engine.healthy(self.engine.port):
+                port = self.engine.port  # già acceso (anche su una porta diversa da quella delle impostazioni)
             else:
+                port = engine.free_port(self.port())  # occupata (es. un motore rimasto acceso): la prima libera
                 if not self.engine.current():
                     self._set("lavoro", "Scarico il motore Outpace…")
                     self.engine.update(port, force=True, progress=self._download_progress)

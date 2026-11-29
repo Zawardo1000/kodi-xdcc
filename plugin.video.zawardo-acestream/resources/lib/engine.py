@@ -15,7 +15,10 @@ senza app esterne: su Android, Linux (anche LibreELEC/CoreELEC) e Windows.
   si cancellano. Se non va, resta la vecchia.
 - Processo: lo avvia e lo ferma il servizio (service.py), che ne aspetta la fine (niente processi zombi). Il numero
   del processo resta in stato.json: uno rimasto da una sessione di Kodi finita male si ferma al prossimo avvio.
-- Rete: solo 127.0.0.1 (l'API del motore non ha autenticazione), cartelle dati e cache sue.
+- Rete: l'API solo su 127.0.0.1 (non ha autenticazione), cartelle dati e cache sue. Le porte le sceglie l'addon:
+  di serie Outpace apre la P2P su 0.0.0.0:8621, la stessa dell'app ufficiale Ace Stream (se è accesa il motore non
+  parte: «AddrInUse», visto su Windows), e l'RTMP su 127.0.0.1:1935, che non serve. Qui la P2P è PEER_PORT (o la
+  prima libera dopo), l'RTMP una qualsiasi libera, e l'API la prima libera dalla porta chiesta.
 
 Funzioni bloccanti: dal servizio, in un suo thread.
 """
@@ -28,6 +31,7 @@ import platform
 import re
 import shutil
 import signal
+import socket
 import ssl
 import subprocess
 import sys
@@ -49,6 +53,8 @@ _TRIPLES = {
 }
 _LINKERS = {"arm64": "/system/bin/linker64", "x86_64": "/system/bin/linker64", "armv7": "/system/bin/linker"}
 _HEALTH_TIMEOUT = 15  # secondi perché il motore appena avviato risponda (di solito meno di uno)
+PEER_PORT = 8631  # P2P: non la 8621 del motore ufficiale Ace Stream
+_PORT_TRIES = 20
 _TEST_PORT_OFFSET = 1  # la prova di una versione nuova: sulla porta dopo quella del motore
 _MAX_BINARY = 64 * 1024 * 1024
 _CHUNK = 64 * 1024
@@ -117,6 +123,20 @@ def internal_root(env=None, isdir=os.path.isdir, system=None, fallback=None):
         if isdir(base):
             return os.path.join(base, "zawardo-acestream")
     raise EngineError("cartella interna di Kodi non trovata")
+
+
+def free_port(preferred, host="127.0.0.1", tries=_PORT_TRIES, avoid=()):
+    """La prima porta libera da preferred in poi (su host), salvo quelle in avoid. EngineError se nessuna."""
+    for port in range(preferred, preferred + tries):
+        if port in avoid:
+            continue
+        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+            try:
+                s.bind((host, port))
+            except OSError:
+                continue
+        return port
+    raise EngineError(f"nessuna porta libera tra {preferred} e {preferred + tries - 1}")
 
 
 def _context():
@@ -297,7 +317,7 @@ class Engine:
         self.log(f"motore {version} disponibile (in uso: {current or 'nessuno'}): lo scarico")
         self.install(version, url, sha_url, name, progress)
         try:
-            self.start(port + _TEST_PORT_OFFSET, version)
+            self.start(free_port(port + _TEST_PORT_OFFSET), version)
         except EngineError:
             shutil.rmtree(os.path.join(self.engines, version), ignore_errors=True)
             raise
@@ -312,9 +332,10 @@ class Engine:
 
     # ---- processo ----
 
-    def env(self, port):
+    def env(self, port, peer_port=PEER_PORT):
         return dict(os.environ, OUTPACE_BIND=f"127.0.0.1:{port}", OUTPACE_DATA_DIR=os.path.join(self.root, "data"),
-                    OUTPACE_CACHE_DIR=os.path.join(self.root, "cache"), OUTPACE_ACE_COMPAT="true")
+                    OUTPACE_CACHE_DIR=os.path.join(self.root, "cache"), OUTPACE_ACE_COMPAT="true",
+                    OUTPACE_PEER_LISTEN=f"0.0.0.0:{peer_port}", OUTPACE_RTMP_BIND="127.0.0.1:0")
 
     def command(self, version):
         binary = self.binary(version)
@@ -339,10 +360,11 @@ class Engine:
         if not version:
             raise EngineError("motore non ancora scaricato")
         extra = {"creationflags": _NO_WINDOW | _NEW_GROUP} if self.windows else {"start_new_session": True}
+        peer = free_port(PEER_PORT, "0.0.0.0", avoid={port})
         os.makedirs(self.root, exist_ok=True)
         with open(self.log_path, "wb") as log:
-            self.proc = self.popen(self.command(version), stdout=log, stderr=subprocess.STDOUT, env=self.env(port),
-                                   cwd=self.root, **extra)
+            self.proc = self.popen(self.command(version), stdout=log, stderr=subprocess.STDOUT,
+                                   env=self.env(port, peer), cwd=self.root, **extra)
         self.port = port
         self._save_state(pid=self.proc.pid)
         deadline = self.now() + _HEALTH_TIMEOUT

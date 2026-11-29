@@ -266,6 +266,30 @@ def test_mai_col_motore_acceso(tmp_path):
     assert lab.engine.update(6888, force=True) is None and lab.engine.current() == "1.4.0"
 
 
+def test_porte_libere():
+    """La prima porta libera; una occupata (come la P2P dall'app ufficiale Ace Stream) si salta."""
+    import socket
+    with socket.socket() as busy:
+        busy.bind(("127.0.0.1", 0))
+        taken = busy.getsockname()[1]
+        assert engine.free_port(taken) == taken + 1 or engine.free_port(taken) > taken
+        assert engine.free_port(taken, avoid={taken + 1}) not in (taken, taken + 1)
+    with pytest.raises(EngineError):
+        engine.free_port(taken, tries=0)
+
+
+def test_porte_del_motore(tmp_path):
+    """P2P non sulla 8621 del motore ufficiale, RTMP su una porta qualsiasi: il motore non si scontra con l'app
+    ufficiale Ace Stream accesa."""
+    lab = Lab(tmp_path)
+    lab.engine.update(6888)
+    lab.engine.start(6888)
+    env = lab.procs[-1].kwargs["env"]
+    assert env["OUTPACE_PEER_LISTEN"].startswith("0.0.0.0:") and env["OUTPACE_PEER_LISTEN"] != "0.0.0.0:8621"
+    assert int(env["OUTPACE_PEER_LISTEN"].rsplit(":", 1)[1]) >= engine.PEER_PORT
+    assert env["OUTPACE_RTMP_BIND"] == "127.0.0.1:0"
+
+
 def test_avvio_e_arresto(tmp_path):
     lab = Lab(tmp_path, abi="arm64")
     lab.engine.update(6888)

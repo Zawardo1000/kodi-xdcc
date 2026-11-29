@@ -85,6 +85,18 @@ def test_porta_dalle_impostazioni(svc):
     assert ask(svc)["porta"] == "7000"
 
 
+def test_porta_occupata(svc):
+    """La porta delle impostazioni è occupata (un altro programma, un motore rimasto acceso): la prima libera dopo,
+    e l'addon la riceve dal servizio."""
+    import socket
+    with socket.socket() as busy:
+        busy.bind(("127.0.0.1", 0))
+        taken = busy.getsockname()[1]
+        fake_kodi.settings["porta"] = str(taken)
+        w = ask(svc)
+    assert w["stato"] == "pronto" and int(w["porta"]) > taken and svc.engine.calls == [("start", int(w["porta"]))]
+
+
 def test_prima_volta_si_scarica(svc):
     svc.engine = FakeEngine(installed=False)
     w = ask(svc)
