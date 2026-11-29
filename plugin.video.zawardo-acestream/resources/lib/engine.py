@@ -57,8 +57,6 @@ PEER_PORT = 8631  # P2P: non la 8621 del motore ufficiale Ace Stream
 DEFAULT_PEERS = 16  # peer da cui un canale scarica insieme (di serie Outpace ne usa 4: sulla Xiaomi, non raggiungibile
 # da fuori, 2-4 peer attivi e blocchi di 12 s quando smettevano di consegnare; con 8, su DAZN1, i peer avevano i pezzi
 # ma ce li mandavano più piano della diretta, 0,59 pezzi/s contro 0,74: ognuno serve molti spettatori)
-STALE_TIMEOUT_MS = 6000  # senza dati nuovi per tanto il motore lascia i suoi peer e ne cerca altri (di serie 12 s:
-# sulla Xiaomi, con 8 peer rimasti tutti su un ramo in ritardo, 12 s fermo + 4 per ricollegarsi = video bloccato)
 _PORT_TRIES = 20
 _TEST_PORT_OFFSET = 1  # la prova di una versione nuova: sulla porta dopo quella del motore
 _MAX_BINARY = 64 * 1024 * 1024
@@ -343,8 +341,10 @@ class Engine:
                     OUTPACE_CACHE_DIR=os.path.join(self.root, "cache"), OUTPACE_ACE_COMPAT="true",
                     OUTPACE_PEER_LISTEN=f"0.0.0.0:{peer_port}", OUTPACE_RTMP_BIND="127.0.0.1:0",
                     OUTPACE_MAX_ACTIVE_UPSTREAMS=str(self.peers),
-                    OUTPACE_MAX_PARALLEL_CONNECT=str(max(12, self.peers * 3)),  # dopo un blocco: peer nuovi prima
-                    OUTPACE_STALE_UPSTREAM_TIMEOUT_MS=str(STALE_TIMEOUT_MS))
+                    OUTPACE_MAX_PARALLEL_CONNECT=str(max(12, self.peers * 3)))  # dopo un blocco: peer nuovi prima
+    # L'attesa prima di buttare via tutti i peer (OUTPACE_STALE_UPSTREAM_TIMEOUT_MS) resta quella di serie, 12 s: con 6
+    # (0.4.0-0.5.1) il motore ripartiva da 1-4 peer, dopo 6 s li buttava di nuovo e così via (11 volte in 88 s sulla
+    # Xiaomi, 4 MB arrivati), finché Kodi, 20 s senza dati, chiudeva lo stream.
 
     def command(self, version):
         binary = self.binary(version)

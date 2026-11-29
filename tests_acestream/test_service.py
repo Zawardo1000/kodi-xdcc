@@ -307,6 +307,90 @@ def test_audio_kodi_non_risponde(svc, watching, sound):
     assert fake_kodi.kodi_settings == KODI  # ...ma dopo un minuto
 
 
+def start_channel(svc, path, cid, name="DAZN1"):
+    """Un nostro canale passato a Kodi e partito (onAVStarted), poi riprodotto."""
+    fake_kodi.window.update({"zawardoace.cid:" + path: cid,
+                             "zawardoace.aperto": json.dumps({"t": svc.clock.t, "url": path, "nome": name})})
+    svc.started()
+    play(svc, path, 60)
+
+
+def reopened():
+    return [c[1] for c in fake_kodi.calls if c[0] == "builtin" and c[1].startswith("PlayMedia(")]
+
+
+def test_riapre_un_canale_chiuso_da_solo(svc, watching):
+    start_channel(svc, A, "cid-a")
+    play(svc, "")  # Kodi senza dati per 20 s chiude lo stream...
+    svc.playback_ended(by_itself=True)  # ...come finito, non come stop
+    step(svc)
+    assert reopened() == ['PlayMedia("plugin://plugin.video.zawardo-acestream/?azione=guarda&id=cid-a&nome=DAZN1")']
+    assert ("close", 6888, "cid-a") in watching  # la diretta vecchia chiusa prima: si riparte con la riserva
+    assert any("lo riapro" in c[1] for c in fake_kodi.calls if c[0] == "notification")
+    step(svc)
+    assert len(reopened()) == 1  # una volta sola
+
+
+def test_non_riapre_dopo_lo_stop(svc, watching):
+    start_channel(svc, A, "cid-a")
+    play(svc, "")
+    svc.playback_ended()  # onPlayBackStopped: l'ha fermato l'utente
+    step(svc)
+    assert reopened() == []
+
+
+def test_non_riapre_se_finisce_un_altro_video(svc, watching):
+    start_channel(svc, A, "cid-a")
+    play(svc, "/storage/emulated/0/film.mkv")  # poi un film
+    svc.playback_ended(by_itself=True)  # finito il film
+    step(svc)
+    assert reopened() == []
+
+
+def test_non_riapre_un_canale_mai_partito(svc, watching):
+    fake_kodi.window.update({"zawardoace.cid:" + A: "cid-a",
+                             "zawardoace.aperto": json.dumps({"t": svc.clock.t, "url": A, "nome": "DAZN1"})})
+    svc.playback_ended(by_itself=True)  # onPlayBackError prima di onAVStarted
+    step(svc)
+    assert reopened() == [] and any("non l'ha fatto partire" in c[1] for c in fake_kodi.calls
+                                    if c[0] == "notification")
+
+
+def test_riapre_al_massimo_tre_volte(svc, watching):
+    for _ in range(4):
+        start_channel(svc, A, "cid-a")
+        play(svc, "")
+        svc.playback_ended(by_itself=True)
+        step(svc)
+    assert len(reopened()) == 3
+    assert any("si chiude di continuo" in c[1] for c in fake_kodi.calls if c[0] == "notification")
+    svc.clock.t += service._RESTART_WINDOW  # dopo un po' si riprova
+    start_channel(svc, A, "cid-a")
+    play(svc, "")
+    svc.playback_ended(by_itself=True)
+    step(svc)
+    assert len(reopened()) == 4
+
+
+def test_riapre_dopo_aver_chiuso_la_diretta_vecchia(svc, watching):
+    start_channel(svc, A, "cid-a")
+
+    class Busy:
+        alive = True
+
+        def is_alive(self):
+            return self.alive
+
+    play(svc, "")
+    svc.playback_ended(by_itself=True)
+    svc.stopper = busy = Busy()  # la chiusura nel motore non ha ancora finito
+    step(svc)
+    assert reopened() == []  # se no il canale nuovo prenderebbe la diretta vecchia, senza riserva
+    busy.alive = False
+    step(svc)
+    assert len(reopened()) == 1
+
+
 def test_attesa_dalle_impostazioni(svc):
     fake_kodi.settings["attesa"] = "120"
     ask(svc)

@@ -66,8 +66,10 @@ stesso repository (Add-on video → **Zawardo XDCC Direct**).
   - Linux (anche LibreELEC/CoreELEC) e Windows: nella cartella dati dell'addon, avviato direttamente (su Windows
     senza finestra). Al primo avvio Windows può chiedere il permesso del firewall per le connessioni del motore.
 - **Aggiornamenti:** un controllo al giorno, a motore spento; la versione nuova si prova prima di usarla.
-- **Peer:** 16 insieme (impostazione, fino a 32; Outpace da solo ne usa 4); se per 6 secondi non arriva niente di nuovo il
-  motore lascia quelli che ha e ne cerca altri (di serie 12).
+- **Peer:** 16 insieme (impostazione, fino a 32; Outpace da solo ne usa 4).
+- **Canale chiuso da solo:** se Kodi resta 20 secondi senza dati chiude lo stream (prova a riprenderlo dal punto in
+  cui era, e su una diretta non si può). Un canale partito che si chiude così, senza lo stop, si riapre subito con la
+  sua riserva, al massimo 3 volte in 10 minuti.
 - **Audio:** durante i canali Kodi va in stereo e decodifica lui l'audio, senza passthrough: in passthrough, per
   rimettere a posto la sincronia, fermava l'audio per un attimo più volte di fila (microblocchi per i primi
   15-30 secondi). Le impostazioni audio di prima si salvano e tornano appena non si guarda più un canale,

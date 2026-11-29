@@ -20,6 +20,12 @@ Parla con l'addon (main.py) con le proprietà della finestra principale:
   motore in quel momento;
 - zawardoace.aggiorna: l'addon chiede di controllare subito se c'è un motore più nuovo.
 
+Canale chiuso da solo: se Kodi resta 20 s senza dati prova a riattaccarsi riprendendo dal punto in cui era, il
+motore non può (una diretta non si riavvolge) e Kodi chiude lo stream come finito (onPlayBackEnded/onPlayBackError,
+non onPlayBackStopped, che è lo stop dell'utente o un altro video). Un nostro canale partito che si chiude così si
+riapre, con la sua riserva nuova (la diretta vecchia si chiude prima nel motore), al massimo _RESTART_MAX volte in
+_RESTART_WINDOW secondi.
+
 Audio: per i canali l'addon mette Kodi in stereo senza passthrough (resources/lib/audio.py), salvando prima le sue
 impostazioni; il servizio le rimette appena non si guarda più un nostro canale (e nessuno sta per partire), all'uscita
 da Kodi e, dopo un Kodi chiuso male, al suo avvio.
@@ -33,6 +39,7 @@ import os
 import shutil
 import threading
 import time
+from urllib.parse import urlencode
 
 import xbmc
 import xbmcaddon
@@ -50,6 +57,8 @@ _UPDATE_RETRY = 3600  # dopo un controllo degli aggiornamenti non riuscito (nien
 _FIRST_UPDATE = 120  # il primo controllo: un po' dopo l'avvio di Kodi (la rete può non essere pronta)
 _OPEN_TIMEOUT = 45  # secondi: uno stream passato a Kodi che non è partito entro tanto non partirà
 _AUDIO_RETRY = 60  # secondi: impostazioni audio non rimesse (Kodi non risponde), si riprova fra tanto
+_RESTART_MAX = 3  # riaperture di un canale che si chiude da solo...
+_RESTART_WINDOW = 600  # ...in tanti secondi; poi lo si dice e basta
 
 
 def log(text, level=xbmc.LOGINFO):
@@ -74,11 +83,11 @@ class Player(xbmc.Player):
     def onPlayBackStopped(self):
         self.service.playback_ended()
 
-    def onPlayBackEnded(self):
-        self.service.playback_ended()
+    def onPlayBackEnded(self):  # anche Kodi che chiude da solo una diretta rimasta senza dati
+        self.service.playback_ended(by_itself=True)
 
     def onPlayBackError(self):
-        self.service.playback_ended()
+        self.service.playback_ended(by_itself=True)
 
 
 class Service:
@@ -95,6 +104,10 @@ class Service:
         self.player = None
         self.stopper = None  # la richiesta di fermare lo stream nel motore (in un thread: non blocca Kodi)
         self.watched = ""  # il nostro video che Kodi stava riproducendo al giro prima
+        self.channel = None  # il nostro canale partito: {"url", "id", "nome"}
+        self.last_file = ""  # l'ultimo video (nostro o no) visto riprodurre
+        self.restarts = []  # quando si è riaperto un canale chiuso da solo
+        self.to_restart = None  # il canale da riaprire, appena possibile
 
     # ---- stato per l'addon ----
 
@@ -131,12 +144,19 @@ class Service:
         opened = self._opened()
         if opened and self.now() - opened.get("t", 0) > _OPEN_TIMEOUT and not self._playing():
             self._not_started(opened)
+        current = self._current_file()
+        if current:
+            self.last_file = current
+            if self.channel and current != self.channel["url"]:  # un altro video: il canale non c'entra più
+                self.channel = None
         playing = self._playing() if self.engine.running() else ""
         if self.watched and playing != self.watched:  # Kodi ha smesso di riprodurlo (stop, o un altro canale)
             self._stop_stream(self.watched)
         self.watched = playing
         if not playing and not self._opened():
             self._restore_audio()
+        if self.to_restart and not current and not self._opened() and not self._stopping():
+            self._restart(self.to_restart)
         if self.engine.running() and not self._busy():
             if playing:
                 self.last_use = self.now()
@@ -165,15 +185,22 @@ class Service:
         self.worker = threading.Thread(target=target, args=args, daemon=True)
         self.worker.start()
 
-    def _playing(self):
-        """Il video del nostro motore che Kodi sta riproducendo, o ""."""
+    def _current_file(self):
+        """Il video che Kodi sta riproducendo (nostro o no), o ""."""
         try:
             if self.player is None or not self.player.isPlaying():
                 return ""
-            path = self.player.getPlayingFile()
+            return self.player.getPlayingFile()
         except RuntimeError:
             return ""
+
+    def _playing(self):
+        """Il video del nostro motore che Kodi sta riproducendo, o ""."""
+        path = self._current_file()
         return path if path.startswith(f"http://127.0.0.1:{self.engine.port}/") else ""
+
+    def _stopping(self):
+        return self.stopper is not None and self.stopper.is_alive()
 
     def _stop_stream(self, playback_url):
         command = self.home.getProperty(P + "cmd:" + playback_url)
@@ -249,8 +276,13 @@ class Service:
             return None
 
     def started(self):
-        """Kodi ha fatto partire il video: lo stream passato non va più controllato."""
+        """Kodi ha fatto partire il video: lo stream passato non va più controllato, e se si chiude da solo si
+        riapre."""
+        opened = self._opened()
         self.home.clearProperty(P + "aperto")
+        content_id = self.home.getProperty(P + "cid:" + opened["url"]) if opened and opened.get("url") else ""
+        if content_id:
+            self.channel = {"url": opened["url"], "id": content_id, "nome": opened.get("nome") or ""}
 
     def _not_started(self, opened):
         """Lo stream passato a Kodi non è partito: lo si dice, e si scrive nel log com'era il motore."""
@@ -268,16 +300,42 @@ class Service:
 
         threading.Thread(target=report, daemon=True).start()
 
-    def playback_ended(self):
+    def playback_ended(self, by_itself=False):
         """Avviso di fine visione (anche non nostra; arriva quando Kodi ha già chiuso il lettore): se il giro del
-        servizio non l'ha già fatto, lo stream si ferma nel motore; il motore dopo l'attesa."""
+        servizio non l'ha già fatto, lo stream si ferma nel motore; il motore dopo l'attesa. by_itself: non è stato
+        uno stop (dell'utente o di un altro video), Kodi l'ha chiuso da solo: un nostro canale partito si riapre."""
         if self.watched:
             self._stop_stream(self.watched)
             self.watched = ""
+        channel, self.channel = self.channel, None
         opened = self._opened()
         if opened:  # finita prima di partire
             self._not_started(opened)
+        elif by_itself and channel and self.last_file == channel["url"]:
+            self._schedule_restart(channel)
         self.last_use = self.now()
+
+    def _schedule_restart(self, channel):
+        name = channel["nome"] or "Il canale"
+        self.restarts = [t for t in self.restarts if self.now() - t < _RESTART_WINDOW]
+        if len(self.restarts) >= _RESTART_MAX:
+            log(f"{name} si è chiuso da solo ancora: non lo riapro ({_RESTART_MAX} volte in {_RESTART_WINDOW} s)")
+            xbmcgui.Dialog().notification(TITLE, f"{name} si chiude di continuo: riprova più tardi o un altro link",
+                                          xbmcgui.NOTIFICATION_ERROR, 8000)
+            return
+        self.restarts.append(self.now())
+        self.to_restart = channel
+        log(f"{name} si è chiuso da solo (Kodi senza dati): lo riapro")
+        xbmcgui.Dialog().notification(TITLE, f"{name} si era chiuso: lo riapro", xbmcgui.NOTIFICATION_INFO, 5000)
+
+    def _restart(self, channel):
+        """Riapre il canale come dalla lista (attesa del motore, audio, cronologia): la diretta vecchia è già chiusa
+        nel motore, quindi riparte con la sua riserva."""
+        self.to_restart = None
+        params = {"azione": "guarda", "id": channel["id"]}
+        if channel["nome"]:
+            params["nome"] = channel["nome"]
+        xbmc.executebuiltin(f'PlayMedia("plugin://{ADDON_ID}/?{urlencode(params)}")')
 
     def shutdown(self):
         # l'audio per primo: Kodi su Android chiude il processo un paio di secondi dopo l'uscita (visto sulla Xiaomi:

@@ -298,7 +298,7 @@ def test_peer_e_log_precedente(tmp_path):
     lab.engine.start(6888)
     env = lab.procs[-1].kwargs["env"]
     assert env["OUTPACE_MAX_ACTIVE_UPSTREAMS"] == "10" and env["OUTPACE_MAX_PARALLEL_CONNECT"] == "30"
-    assert env["OUTPACE_STALE_UPSTREAM_TIMEOUT_MS"] == "6000"  # cambia peer dopo 6 s senza dati, non 12
+    assert "OUTPACE_STALE_UPSTREAM_TIMEOUT_MS" not in env  # quella di serie (12 s): con 6 il motore girava a vuoto
     old = os.path.join(os.path.dirname(lab.engine.log_path), "motore.old.log")
     assert open(old, "rb").read() == b"visione di prima\n"  # il log della volta prima resta
     assert engine.Engine("x", "y", system="linux").peers == 16  # di serie 16 (Outpace da solo ne usa 4)
