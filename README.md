@@ -63,7 +63,7 @@ stesso repository (Add-on video → **Zawardo XDCC Direct**).
   tiene nella cartella interna di Kodi. Lo avvia col linker di sistema (Android non lascia eseguire i file delle app,
   ma sì caricarli come codice) solo quando si guarda, e lo spegne 30 secondi dopo la fine (impostazione).
 - **Aggiornamenti:** un controllo al giorno, a motore spento; la versione nuova si prova prima di usarla.
-- **Menu:** preferiti, cronologia (col nome che dà il motore) e «Importa link»: da un file (pagina HTML, lista M3U,
+- **Menu:** preferiti (tenendo premuto OK: rinomina, sposta su/giù/in cima, togli), cronologia (col nome che dà il motore) e «Importa link»: da un file (pagina HTML, lista M3U,
   testo; per esempio mandato alla TV con LocalSend) legge i link `acestream://` col loro nome e fa scegliere quali
   mettere nei preferiti. Scrivere un ID a mano serve solo per le prove.
 - **Da altri addon:** `plugin://plugin.video.zawardo-acestream/?azione=guarda&id=ID`, oppure nella forma di Horus

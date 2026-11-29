@@ -115,12 +115,17 @@ def test_preferiti_e_cronologia(addon):
     addon.router("?azione=preferiti")
     url, item, is_folder = listed()[0]
     assert item.label == "Uno" and item.props["IsPlayable"] == "true" and not is_folder and f"id={ID1}" in url
-    assert [label for label, _ in item.props["menu"]] == ["Rinomina", "Togli dai preferiti"]
+    assert [label for label, _ in item.props["menu"]] == ["Rinomina", "Togli dai preferiti"]  # da solo: niente spostare
     addon.router("?azione=cronologia")
     menus = {item.label: [label for label, _ in item.props["menu"]] for _, item, _ in listed()}
     assert menus["Due"][0] == "Aggiungi ai preferiti" and "Aggiungi ai preferiti" not in menus["Uno"]
     addon.router(f"?azione=pref_aggiungi&id={ID2}&nome=Due")
     assert [e["id"] for e in s.favorites()] == [ID1, ID2]
+    addon.router("?azione=preferiti")
+    menus = [[label for label, _ in item.props["menu"]] for _, item, _ in listed()]
+    assert menus == [["Rinomina", "Sposta giù", "Togli dai preferiti"], ["Rinomina", "Sposta su", "Togli dai preferiti"]]
+    addon.router(f"?azione=pref_sposta&id={ID2}&dove=su")
+    assert [e["id"] for e in s.favorites()] == [ID2, ID1] and ("builtin", "Container.Refresh") in fake_kodi.calls
     fake_kodi.answers["input"] = "Nuovo nome"
     addon.router(f"?azione=pref_rinomina&id={ID1}")
     addon.router(f"?azione=pref_togli&id={ID2}")

@@ -66,6 +66,19 @@ class Store:
                 e["nome"] = name
         self._write("preferiti.json", entries)
 
+    def move_favorite(self, content_id, where):
+        """Sposta un preferito: "su", "giu" (di un posto) o "cima". -> se si è mosso."""
+        entries = self.favorites()
+        i = next((n for n, e in enumerate(entries) if e["id"] == content_id), None)
+        if i is None:
+            return False
+        target = {"su": i - 1, "giu": i + 1, "cima": 0}.get(where, i)
+        if target == i or not 0 <= target < len(entries):
+            return False
+        entries.insert(target, entries.pop(i))
+        self._write("preferiti.json", entries)
+        return True
+
     def remove_favorite(self, content_id):
         self._write("preferiti.json", [e for e in self.favorites() if e["id"] != content_id])
 

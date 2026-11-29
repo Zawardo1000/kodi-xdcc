@@ -14,6 +14,17 @@ def test_preferiti(tmp_path):
     assert [e["id"] for e in s.favorites()] == [ID2] and s.is_favorite(ID2) and not s.is_favorite(ID1)
 
 
+def test_spostare_i_preferiti(tmp_path):
+    s = Store(str(tmp_path))
+    s.add_favorites([("Uno", ID1), ("Due", ID2), ("Tre", ID3)])
+    order = lambda: [e["nome"] for e in s.favorites()]  # noqa: E731
+    assert s.move_favorite(ID3, "su") and order() == ["Uno", "Tre", "Due"]
+    assert s.move_favorite(ID1, "giu") and order() == ["Tre", "Uno", "Due"]
+    assert s.move_favorite(ID2, "cima") and order() == ["Due", "Tre", "Uno"]
+    assert not s.move_favorite(ID2, "su") and not s.move_favorite(ID1, "giu")  # già in cima, già in fondo
+    assert not s.move_favorite("f" * 40, "su") and order() == ["Due", "Tre", "Uno"]
+
+
 def test_cronologia(tmp_path, monkeypatch):
     monkeypatch.setattr(store_module, "HISTORY_MAX", 2)
     s = Store(str(tmp_path))

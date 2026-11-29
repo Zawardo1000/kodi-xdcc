@@ -10,7 +10,8 @@ Percorsi (plugin://plugin.video.zawardo-acestream/?azione=...):
 - guarda&id=...[&nome=...]       avvia il motore se serve, aspetta i peer e i primi dati, poi apre il video; anche
                                  nella forma di Horus: ?action=play&id=... (o &url=acestream://...)
 - apri                           scrivere un ID o un link (solo per prove)
-- pref_aggiungi / pref_rinomina / pref_togli / cron_togli / cron_svuota   dal menu tenendo premuto OK
+- pref_aggiungi / pref_rinomina / pref_sposta&dove=su|giu|cima / pref_togli / cron_togli / cron_svuota
+                                 dal menu tenendo premuto OK
 - motore                         controlla subito se c'è un motore più nuovo
 - impostazioni
 """
@@ -210,8 +211,17 @@ def run(**params):
 
 def show_favorites():
     entries = store().favorites()
-    items = [playable(e, [("Rinomina", run(azione="pref_rinomina", id=e["id"])),
-                          ("Togli dai preferiti", run(azione="pref_togli", id=e["id"]))]) for e in entries]
+    items = []
+    for n, e in enumerate(entries):
+        menu = [("Rinomina", run(azione="pref_rinomina", id=e["id"]))]
+        if n > 0:
+            menu += [("Sposta su", run(azione="pref_sposta", id=e["id"], dove="su"))]
+        if n < len(entries) - 1:
+            menu += [("Sposta giù", run(azione="pref_sposta", id=e["id"], dove="giu"))]
+        if n > 1:
+            menu += [("Sposta in cima", run(azione="pref_sposta", id=e["id"], dove="cima"))]
+        menu += [("Togli dai preferiti", run(azione="pref_togli", id=e["id"]))]
+        items.append(playable(e, menu))
     if not items:
         items = [action("Nessun preferito: «Importa link», o dalla cronologia tenendo premuto OK", azione="importa")]
     end(items)
@@ -310,6 +320,9 @@ def router(paramstring):
         refresh()
     elif act == "pref_rinomina":
         rename_favorite(content_id)
+    elif act == "pref_sposta":
+        if store().move_favorite(content_id, params.get("dove", "")):
+            refresh()
     elif act == "pref_togli":
         store().remove_favorite(content_id)
         refresh()
