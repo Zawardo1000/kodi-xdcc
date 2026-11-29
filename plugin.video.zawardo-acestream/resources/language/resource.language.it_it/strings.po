@@ -1,0 +1,45 @@
+# Kodi Media Center language file
+# Addon Name: Zawardo AceStream
+# Addon id: plugin.video.zawardo-acestream
+msgid ""
+msgstr ""
+"Language: it_IT
+"
+"MIME-Version: 1.0
+"
+"Content-Type: text/plain; charset=UTF-8
+"
+"Content-Transfer-Encoding: 8bit
+"
+
+msgctxt "#30000"
+msgid "Engine"
+msgstr "Motore"
+
+msgctxt "#30001"
+msgid "When not watching"
+msgstr "Quando non si guarda"
+
+msgctxt "#30002"
+msgid "Turn the engine off after (seconds)"
+msgstr "Spegni il motore dopo (secondi)"
+
+msgctxt "#30003"
+msgid "Seconds after the end of a stream before the engine stops (enough to switch channel without restarting it)."
+msgstr "Secondi dopo la fine di uno stream prima di spegnere il motore (abbastanza per cambiare canale senza riavviarlo)."
+
+msgctxt "#30004"
+msgid "Check for a newer engine now"
+msgstr "Controlla adesso se c'è un motore più nuovo"
+
+msgctxt "#30005"
+msgid "Advanced"
+msgstr "Avanzate"
+
+msgctxt "#30006"
+msgid "Local engine port"
+msgstr "Porta locale del motore"
+
+msgctxt "#30007"
+msgid "Only on 127.0.0.1. Not 6878, used by the official Ace Stream app."
+msgstr "Solo su 127.0.0.1. Non la 6878, usata dall'app ufficiale Ace Stream."

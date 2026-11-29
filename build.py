@@ -5,8 +5,8 @@
                                                   (Kodi installa quella di addons.xml; le vecchie si tolgono)
   repo/<id>/<icona, ...>                          le immagini di <assets>: Kodi le mostra prima di installare
 
-Addon: plugin.video.xdcc, plugin.video.xdcc.direct, service.hwfix e repository.zawardo (quello da installare una volta
-a mano, poi Kodi aggiorna da solo).
+Addon: plugin.video.xdcc, plugin.video.xdcc.direct, plugin.video.zawardo-acestream, service.hwfix e repository.zawardo
+(quello da installare una volta a mano, poi Kodi aggiorna da solo).
 La versione è quella di ogni addon.xml: alzala a ogni modifica, se no Kodi non aggiorna. Poi commit e push.
 """
 
@@ -19,7 +19,8 @@ import zipfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
-ADDONS = ["plugin.video.xdcc", "plugin.video.xdcc.direct", "service.hwfix", "repository.zawardo"]
+ADDONS = ["plugin.video.xdcc", "plugin.video.xdcc.direct", "plugin.video.zawardo-acestream", "service.hwfix",
+          "repository.zawardo"]
 REPO = ROOT / "repo"
 
 

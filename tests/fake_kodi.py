@@ -10,14 +10,15 @@ window = {}  # proprietà della finestra principale (Window(10000))
 home = {"path": ""}  # cartella vera al posto di special://home/
 labels = {}  # InfoLabel di Kodi (System.FriendlyName, ...)
 conditions = set()  # condizioni vere (System.Platform.Android, ...)
-answers = {"input": "", "yesno": False, "select": -1, "canceled": []}  # canceled: iscanceled() a ogni giro (poi False)
+answers = {"input": "", "yesno": False, "select": -1, "canceled": [], "browse": "", "multiselect": None}
+# canceled: iscanceled() a ogni giro (poi False); browse: il file scelto; multiselect: gli indici scelti (None: annullato)
 
 
 def reset():
     calls.clear()
     settings.clear()
     settings.update({"server": "https://server.test", "chiave": "", "dispositivo": "Kodi prova"})
-    answers.update({"input": "", "yesno": False, "select": -1, "canceled": []})
+    answers.update({"input": "", "yesno": False, "select": -1, "canceled": [], "browse": "", "multiselect": None})
     info.update({"version": "0.3.0"})
     window.clear()
     home["path"] = ""
@@ -68,9 +69,17 @@ class Dialog:
     def notification(self, heading, message, *args):
         calls.append(("notification", message))
 
-    def input(self, heading):
+    def input(self, heading, defaultt="", *args, **kwargs):
         calls.append(("input", heading))
         return answers["input"]
+
+    def browse(self, type_, heading, shares, mask="", *args, **kwargs):
+        calls.append(("browse", heading, mask))
+        return answers["browse"]
+
+    def multiselect(self, heading, options, autoclose=0, preselect=None, useDetails=False):
+        calls.append(("multiselect", heading, list(options), list(preselect or [])))
+        return answers["multiselect"]
 
     def select(self, heading, options):
         calls.append(("select", heading, list(options)))
@@ -99,6 +108,31 @@ class Monitor:
         return False
 
 
+class Player:
+    def play(self, item="", listitem=None, *args):
+        calls.append(("play", item))
+
+    def isPlaying(self):
+        return False
+
+    def getPlayingFile(self):
+        return ""
+
+
+class File:
+    """xbmcvfs.File su un file vero (percorso già tradotto)."""
+
+    def __init__(self, path, mode="r"):
+        self.path = path
+
+    def readBytes(self, count=0):
+        with open(self.path, "rb") as f:
+            return bytearray(f.read())
+
+    def close(self):
+        pass
+
+
 class Window:
     def __init__(self, window_id):
         pass
@@ -114,6 +148,9 @@ class Window:
 
 
 class Addon:
+    def __init__(self, addon_id=None):
+        pass
+
     def getAddonInfo(self, key):
         return info.get(key, "")
 
@@ -135,6 +172,7 @@ def install():
     """Mette i finti moduli in sys.modules (prima di importare main.py)."""
     xbmc = types.ModuleType("xbmc")
     xbmc.Monitor = Monitor
+    xbmc.Player = Player
     xbmc.executebuiltin = lambda command: calls.append(("builtin", command))
     xbmc.log = lambda message, level=0: calls.append(("log", message))
     xbmc.LOGINFO, xbmc.LOGWARNING = 1, 2
@@ -143,6 +181,8 @@ def install():
     xbmc.Actor = lambda name="", role="", order=-1, thumbnail="": (name, role, order, thumbnail)
     xbmcvfs = types.ModuleType("xbmcvfs")
     xbmcvfs.translatePath = lambda path: path.replace("special://home/", home["path"])
+    xbmcvfs.File = File
+    xbmcvfs.exists = lambda path: __import__("os").path.exists(path)
     xbmcaddon = types.ModuleType("xbmcaddon")
     xbmcaddon.Addon = Addon
     xbmcgui = types.ModuleType("xbmcgui")

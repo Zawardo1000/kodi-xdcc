@@ -1,0 +1,328 @@
+"""
+Addon Kodi Zawardo AceStream: stream Ace Stream col motore Outpace dentro Kodi (nessuna app esterna). Il motore lo
+gestisce il servizio (service.py): qui menu, preferiti, cronologia, importazione dei link e l'attesa prima del video.
+
+Percorsi (plugin://plugin.video.zawardo-acestream/?azione=...):
+- (nessuna)                      menu principale
+- preferiti / cronologia         gli stream salvati e quelli guardati (i più recenti prima)
+- importa                        legge i link Ace Stream da un file (pagina HTML, lista M3U, testo) e fa scegliere
+                                 quali mettere nei preferiti, col loro nome
+- guarda&id=...[&nome=...]       avvia il motore se serve, aspetta i peer e i primi dati, poi apre il video; anche
+                                 nella forma di Horus: ?action=play&id=... (o &url=acestream://...)
+- apri                           scrivere un ID o un link (solo per prove)
+- pref_aggiungi / pref_rinomina / pref_togli / cron_togli / cron_svuota   dal menu tenendo premuto OK
+- motore                         controlla subito se c'è un motore più nuovo
+- impostazioni
+"""
+
+import random
+import sys
+import time
+from urllib.parse import parse_qsl, urlencode
+
+import xbmc
+import xbmcaddon
+import xbmcgui
+import xbmcplugin
+import xbmcvfs
+
+from resources.lib import ace, engine, links
+from resources.lib.store import Store
+
+ADDON = xbmcaddon.Addon()
+ADDON_ID = "plugin.video.zawardo-acestream"
+BASE = sys.argv[0] if sys.argv else f"plugin://{ADDON_ID}/"
+HANDLE = int(sys.argv[1]) if len(sys.argv) > 1 and sys.argv[1].lstrip("-").isdigit() else -1
+TITLE = "Zawardo AceStream"
+P = "zawardoace."
+_ENGINE_TIMEOUT = 300  # secondi: la prima volta il motore si scarica (circa 5 MB)
+_PEERS_TIMEOUT = 90  # senza dati per tanto: lo stream non c'è o nessuno lo trasmette
+READY_BYTES = 2 * 1024 * 1024  # dati del motore prima di aprire il video (Kodi molla dopo ~20 s senza dati)
+_READY_AFTER = 15  # ... o, se scarica ma piano, dopo tanti secondi dal primo dato
+_IMPORT_MASK = ".html|.htm|.txt|.m3u|.m3u8"
+_ANDROID_DOWNLOADS = "/storage/emulated/0/Download/"
+
+
+def plugin_url(**params):
+    return BASE + "?" + urlencode(params)
+
+
+def log(text):
+    xbmc.log(f"[{TITLE}] {text}", xbmc.LOGINFO)
+
+
+def store():
+    return Store(xbmcvfs.translatePath(ADDON.getAddonInfo("profile")))
+
+
+def refresh():
+    xbmc.executebuiltin("Container.Refresh")
+
+
+# ---- motore (lo gestisce il servizio) ----
+
+def request_engine(dialog):
+    """Chiede il motore al servizio e aspetta che sia acceso. -> la porta; None se annullato. engine.EngineError se
+    non parte."""
+    home = xbmcgui.Window(10000)
+    request = f"{time.time():.3f}-{random.randint(0, 9999)}"
+    home.setProperty(P + "vivo", str(time.time()))
+    home.setProperty(P + "richiesta", request)
+    monitor = xbmc.Monitor()
+    deadline = time.time() + _ENGINE_TIMEOUT
+    while time.time() < deadline:
+        if dialog.iscanceled():
+            return None
+        if home.getProperty(P + "risposta") == request:
+            state = home.getProperty(P + "stato")
+            if state == "pronto":
+                return int(home.getProperty(P + "porta"))
+            raise engine.EngineError(home.getProperty(P + "messaggio") or "motore non avviato")
+        dialog.update(0, home.getProperty(P + "messaggio") or "Avvio il motore…")
+        home.setProperty(P + "vivo", str(time.time()))
+        if monitor.waitForAbort(0.3):
+            return None
+    raise engine.EngineError("il servizio dell'addon non risponde: riavvia Kodi")
+
+
+def engine_label():
+    try:
+        version = engine.Engine(engine.internal_root(), "").current()
+    except engine.EngineError:
+        return "Motore Outpace: solo su Android"
+    return f"Motore Outpace {version}" if version else "Motore Outpace: si scarica alla prima visione"
+
+
+# ---- visione ----
+
+def _progress_text(st, title):
+    head = title or "Collegamento allo stream…"
+    if st["status"] == "prebuf" or not st["peers"]:
+        return f"{head}\nCerco i peer… ({st['peers']})"
+    return f"{head}\nPeer: {st['peers']} · {st['speed_down']:.0f} KB/s · {st['downloaded'] / 1048576:.1f} MB"
+
+
+def wait_stream(dialog, stream):
+    """Aspetta che il motore abbia i primi dati. -> True pronto, False annullato. ace.AceError se non arrivano."""
+    started, first_data = time.time(), None
+    monitor = xbmc.Monitor()
+    home = xbmcgui.Window(10000)
+    while True:
+        if dialog.iscanceled():
+            return False
+        st = ace.stat(stream["stat_url"]) if stream["stat_url"] else {"status": "dl", "peers": 1, "speed_down": 0,
+                                                                        "downloaded": READY_BYTES}
+        if st["status"] == "err":
+            raise ace.AceError("il motore non riesce a scaricare lo stream")
+        if st["downloaded"] and first_data is None:
+            first_data = time.time()
+        if st["downloaded"] >= READY_BYTES or (first_data is not None and time.time() - first_data >= _READY_AFTER):
+            return True
+        if first_data is None and time.time() - started > _PEERS_TIMEOUT:
+            raise ace.AceError("nessun dato: lo stream non c'è o in questo momento nessuno lo trasmette")
+        dialog.update(min(99, st["downloaded"] * 100 // READY_BYTES), _progress_text(st, stream["title"]))
+        home.setProperty(P + "vivo", str(time.time()))
+        if monitor.waitForAbort(1):
+            return False
+
+
+def watch(content_id, name=""):
+    if not content_id:
+        xbmcgui.Dialog().ok(TITLE, "Link Ace Stream non valido.")
+        xbmcplugin.setResolvedUrl(HANDLE, False, xbmcgui.ListItem())
+        return
+    dialog = xbmcgui.DialogProgress()
+    dialog.create(TITLE, "Avvio il motore…")
+    stream, ok = None, False
+    try:
+        port = request_engine(dialog)
+        if port is not None:
+            stream = ace.start_stream(port, content_id)
+            ok = wait_stream(dialog, stream)
+    except (engine.EngineError, ace.AceError) as e:
+        log(f"{content_id}: {e}")
+        dialog.close()
+        xbmcgui.Dialog().ok(TITLE, str(e))
+    finally:
+        dialog.close()
+    if not ok:
+        if stream:
+            ace.stop(stream["command_url"])
+        xbmcplugin.setResolvedUrl(HANDLE, False, xbmcgui.ListItem())
+        return
+    name = name or store().name_of(content_id) or stream["title"] or links.default_name(content_id)
+    store().add_history(content_id, name)
+    xbmcgui.Window(10000).setProperty(P + "cmd:" + stream["playback_url"], stream["command_url"])  # per il servizio
+    item = xbmcgui.ListItem(name, path=stream["playback_url"])
+    item.setMimeType("video/mp2t")  # l'indirizzo non ha estensione: se no Kodi lo prende per audio
+    item.setContentLookup(False)
+    tag = item.getVideoInfoTag()
+    tag.setTitle(name)
+    tag.setMediaType("video")
+    xbmcplugin.setResolvedUrl(HANDLE, True, item)
+
+
+# ---- liste ----
+
+def folder(label, **params):
+    return plugin_url(**params), xbmcgui.ListItem(label), True
+
+
+def action(label, **params):
+    item = xbmcgui.ListItem(label)
+    item.setProperty("IsPlayable", "false")
+    return plugin_url(**params), item, False
+
+
+def playable(entry, menu):
+    name = entry.get("nome") or links.default_name(entry["id"])
+    item = xbmcgui.ListItem(name)
+    item.setProperty("IsPlayable", "true")
+    tag = item.getVideoInfoTag()
+    tag.setTitle(name)
+    tag.setMediaType("video")
+    item.addContextMenuItems(menu)
+    return plugin_url(azione="guarda", id=entry["id"], nome=name), item, False
+
+
+def end(items, content="videos"):
+    xbmcplugin.setContent(HANDLE, content)
+    xbmcplugin.addDirectoryItems(HANDLE, items, len(items))
+    xbmcplugin.endOfDirectory(HANDLE, cacheToDisc=False)
+
+
+def main_menu():
+    s = store()
+    favorites, history = len(s.favorites()), len(s.history())
+    end([
+        folder(f"Preferiti ({favorites})" if favorites else "Preferiti", azione="preferiti"),
+        folder("Cronologia", azione="cronologia"),
+        action("Importa link (pagina, lista M3U, testo)", azione="importa"),
+        action(engine_label(), azione="motore"),
+        action("Apri un ID o un link (prova)", azione="apri"),
+        action("Impostazioni", azione="impostazioni"),
+    ], content="files")
+
+
+def run(**params):
+    return f"RunPlugin({plugin_url(**params)})"
+
+
+def show_favorites():
+    entries = store().favorites()
+    items = [playable(e, [("Rinomina", run(azione="pref_rinomina", id=e["id"])),
+                          ("Togli dai preferiti", run(azione="pref_togli", id=e["id"]))]) for e in entries]
+    if not items:
+        items = [action("Nessun preferito: «Importa link», o dalla cronologia tenendo premuto OK", azione="importa")]
+    end(items)
+
+
+def show_history():
+    s = store()
+    items = []
+    for e in s.history():
+        menu = [] if s.is_favorite(e["id"]) else [
+            ("Aggiungi ai preferiti", run(azione="pref_aggiungi", id=e["id"], nome=e.get("nome") or ""))]
+        menu += [("Togli dalla cronologia", run(azione="cron_togli", id=e["id"])),
+                 ("Svuota la cronologia", run(azione="cron_svuota"))]
+        items.append(playable(e, menu))
+    end(items)
+
+
+# ---- importazione e menu ----
+
+def read_file(path):
+    f = xbmcvfs.File(path)
+    try:
+        data = f.readBytes()
+    finally:
+        f.close()
+    return bytes(data).decode("utf-8", "replace")
+
+
+def import_links():
+    start = _ANDROID_DOWNLOADS if xbmcvfs.exists(_ANDROID_DOWNLOADS) else ""
+    path = xbmcgui.Dialog().browse(1, "Importa link Ace Stream", "files", _IMPORT_MASK, False, False, start)
+    if not path:
+        return
+    found = links.parse(read_file(path))
+    if not found:
+        xbmcgui.Dialog().ok(TITLE, "Nel file non ci sono link Ace Stream.")
+        return
+    s = store()
+    labels, preselect = [], []
+    for i, (name, content_id) in enumerate(found):
+        already = s.is_favorite(content_id)
+        labels.append((name or links.default_name(content_id)) + ("  (già nei preferiti)" if already else ""))
+        if not already:
+            preselect.append(i)
+    chosen = xbmcgui.Dialog().multiselect(f"Aggiungi ai preferiti ({len(found)} trovati)", labels,
+                                          preselect=preselect)
+    if not chosen:
+        return
+    added = s.add_favorites([(found[i][0] or links.default_name(found[i][1]), found[i][1]) for i in chosen])
+    xbmcgui.Dialog().notification(TITLE, f"{added} aggiunti ai preferiti" if added else "Erano già nei preferiti")
+    refresh()
+
+
+def open_link():
+    text = xbmcgui.Dialog().input("ID o link Ace Stream")
+    content_id = links.normalize(text)
+    if not content_id:
+        if text:
+            xbmcgui.Dialog().ok(TITLE, "Qui non c'è un ID Ace Stream (40 cifre esadecimali).")
+        return
+    xbmc.Player().play(plugin_url(azione="guarda", id=content_id))
+
+
+def rename_favorite(content_id):
+    s = store()
+    current = next((e.get("nome") or "" for e in s.favorites() if e["id"] == content_id), "")
+    name = xbmcgui.Dialog().input("Nome", defaultt=current).strip()
+    if name and name != current:
+        s.rename_favorite(content_id, name)
+        refresh()
+
+
+def router(paramstring):
+    params = dict(parse_qsl(paramstring.lstrip("?")))
+    act = params.get("azione") or {"play": "guarda"}.get(params.get("action", ""), params.get("action", ""))
+    content_id = links.normalize(params.get("id") or params.get("url") or "")
+    name = params.get("nome") or params.get("title") or ""
+    if act == "guarda":
+        watch(content_id, name)
+    elif act == "preferiti":
+        show_favorites()
+    elif act == "cronologia":
+        show_history()
+    elif act == "importa":
+        import_links()
+    elif act == "apri":
+        open_link()
+    elif act == "motore":
+        xbmcgui.Window(10000).setProperty(P + "aggiorna", str(time.time()))
+        xbmcgui.Dialog().notification(TITLE, "Controllo se c'è un motore più nuovo…")
+    elif act == "impostazioni":
+        ADDON.openSettings()
+    elif act == "pref_aggiungi":
+        added = store().add_favorites([(name or links.default_name(content_id), content_id)])
+        xbmcgui.Dialog().notification(TITLE, "Aggiunto ai preferiti" if added else "Era già nei preferiti")
+        refresh()
+    elif act == "pref_rinomina":
+        rename_favorite(content_id)
+    elif act == "pref_togli":
+        store().remove_favorite(content_id)
+        refresh()
+    elif act == "cron_togli":
+        store().remove_history(content_id)
+        refresh()
+    elif act == "cron_svuota":
+        if xbmcgui.Dialog().yesno(TITLE, "Svuotare la cronologia?"):
+            store().clear_history()
+            refresh()
+    else:
+        main_menu()
+
+
+if __name__ == "__main__":
+    router(sys.argv[2] if len(sys.argv) > 2 else "")

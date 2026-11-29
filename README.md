@@ -55,6 +55,20 @@ stesso repository (Add-on video → **Zawardo XDCC Direct**).
   o una serie dalla videoteca spariscono anche da lì. Se il file di un film salvato non c'è più nei bot, al play si
   sceglie un'altra versione dello stesso film, che da lì in poi prende il suo posto.
 
+## Zawardo AceStream (solo Android)
+
+`plugin.video.zawardo-acestream` guarda gli stream Ace Stream col motore open source
+[Outpace](https://github.com/outpace-stream/outpace-engine) (AGPL-3.0), senza app esterne.
+- **Motore dentro Kodi:** l'addon scarica da GitHub il motore per il processore della TV, ne verifica l'impronta e lo
+  tiene nella cartella interna di Kodi. Lo avvia col linker di sistema (Android non lascia eseguire i file delle app,
+  ma sì caricarli come codice) solo quando si guarda, e lo spegne 30 secondi dopo la fine (impostazione).
+- **Aggiornamenti:** un controllo al giorno, a motore spento; la versione nuova si prova prima di usarla.
+- **Menu:** preferiti, cronologia (col nome che dà il motore) e «Importa link»: da un file (pagina HTML, lista M3U,
+  testo; per esempio mandato alla TV con LocalSend) legge i link `acestream://` col loro nome e fa scegliere quali
+  mettere nei preferiti. Scrivere un ID a mano serve solo per le prove.
+- **Da altri addon:** `plugin://plugin.video.zawardo-acestream/?azione=guarda&id=ID`, oppure nella forma di Horus
+  `?action=play&id=ID`.
+
 ## HW Decode Fix (TV con decoder MStar/MediaTek)
 
 `service.hwfix` fa partire in hardware i video che il decoder della TV rifiuta (es. Xiaomi Mi TV): la firma DivX
@@ -82,6 +96,7 @@ Le correzioni (`resources/lib/hwfix_patcher.py`) sono le stesse che il server ap
   `tests_direct/fake_irc.py`), con il Python di Kodi 21 (3.11):
 
   ```
-  docker run --rm -v "C:/Workspace/irc:/src:ro" -w /src python:3.11-slim sh -c "pip install -q pytest && python -m pytest -q -p no:cacheprovider tests && python -m pytest -q -p no:cacheprovider tests_direct"
+  docker run --rm -v "C:/Workspace/irc:/src:ro" -w /src python:3.11-slim sh -c "pip install -q pytest && for d in tests tests_direct tests_acestream; do python -m pytest -q -p no:cacheprovider $d || exit 1; done"
   ```
-- Kodi 21 "Omega" e 22 "Piers" (API Python 3.0.1); per Kodi 19 c'è il ripiego su `setInfo`.
+  Ogni cartella in un processo suo (ognuna importa il suo `main.py`). Per Kodi 22 lo stesso con `python:3.14-slim`.
+- Kodi 21 "Omega" (Python 3.11) e 22 "Piers" (Python 3.14) (API Python 3.0.1); per Kodi 19 c'è il ripiego su `setInfo`.
