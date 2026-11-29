@@ -1,16 +1,18 @@
 """
-Il motore Outpace (github.com/outpace-stream/outpace-engine, AGPL-3.0: un motore Ace Stream open source) dentro Kodi
-su Android, senza app esterne.
+Il motore Outpace (github.com/outpace-stream/outpace-engine, AGPL-3.0: un motore Ace Stream open source) dentro Kodi,
+senza app esterne: su Android, Linux (anche LibreELEC/CoreELEC) e Windows.
 
-Android (target API 29+) non lascia eseguire un file della cartella dati di un'app (exec), ma lascia caricarlo come
-codice: il motore si avvia col linker di sistema, "/system/bin/linker <motore> serve", come fa l'app Outpace per
-Android. Deve stare nella cartella interna di Kodi (/data/user/0/<pacchetto>/files): quella su /storage, dove stanno
-gli addon e la cartella .kodi, è montata noexec. Verificato su Android 10 (Xiaomi Mi TV Q1, Kodi 21.3).
+- Android (target API 29+) non lascia eseguire un file della cartella dati di un'app (exec), ma lascia caricarlo come
+  codice: il motore si avvia col linker di sistema, "/system/bin/linker <motore> serve", come fa l'app Outpace per
+  Android. Deve stare nella cartella interna di Kodi (/data/user/0/<pacchetto>/files): quella su /storage, dove
+  stanno gli addon e la cartella .kodi, è montata noexec. Verificato su Android 10 (Xiaomi Mi TV Q1, Kodi 21.3).
+- Linux e Windows: il motore si avvia direttamente, dalla cartella dati dell'addon (motore/). Su Linux i file
+  "musl" della release, che non dipendono dalle librerie del sistema; su Windows senza finestra della console.
 
-- Versioni: la release più recente su GitHub, il file per il processore (arm64, armv7 o x86_64; armv7 anche sui
-  processori a 64 bit con Android a 32 bit, come molte TV), verificato con l'impronta SHA-256 pubblicata accanto.
-  Ogni versione in engines/<versione>/outpace; quella in uso è in stato.json. Una versione nuova si prova (deve
-  rispondere a /healthz) prima di diventare quella in uso; poi le altre si cancellano. Se non va, resta la vecchia.
+- Versioni: la release più recente su GitHub, il file per sistema e processore, verificato con l'impronta SHA-256
+  pubblicata (accanto al file, o in SHA256SUMS). Ogni versione in engines/<versione>/; quella in uso è in
+  stato.json. Una versione nuova si prova (deve rispondere a /healthz) prima di diventare quella in uso; poi le altre
+  si cancellano. Se non va, resta la vecchia.
 - Processo: lo avvia e lo ferma il servizio (service.py), che ne aspetta la fine (niente processi zombi). Il numero
   del processo resta in stato.json: uno rimasto da una sessione di Kodi finita male si ferma al prossimo avvio.
 - Rete: solo 127.0.0.1 (l'API del motore non ha autenticazione), cartelle dati e cache sue.
@@ -28,19 +30,30 @@ import shutil
 import signal
 import ssl
 import subprocess
+import sys
 import tarfile
 import time
 import urllib.request
+import zipfile
 
 RELEASES = "https://api.github.com/repos/outpace-stream/outpace-engine/releases/latest"
 USER_AGENT = "Kodi plugin.video.zawardo-acestream"
 CHECK_EVERY = 24 * 3600  # controllo delle versioni nuove
-_TRIPLES = {"arm64": "aarch64-linux-android", "armv7": "armv7-linux-androideabi", "x86_64": "x86_64-linux-android"}
+# il file della release per (sistema, processore)
+_TRIPLES = {
+    ("android", "arm64"): "aarch64-linux-android", ("android", "armv7"): "armv7-linux-androideabi",
+    ("android", "x86_64"): "x86_64-linux-android",
+    ("linux", "x86_64"): "x86_64-unknown-linux-musl", ("linux", "arm64"): "aarch64-unknown-linux-musl",
+    ("linux", "armv7"): "armv7-unknown-linux-musleabihf", ("linux", "armv6"): "arm-unknown-linux-musleabihf",
+    ("windows", "x86_64"): "x86_64-pc-windows-msvc", ("windows", "arm64"): "aarch64-pc-windows-msvc",
+}
 _LINKERS = {"arm64": "/system/bin/linker64", "x86_64": "/system/bin/linker64", "armv7": "/system/bin/linker"}
 _HEALTH_TIMEOUT = 15  # secondi perché il motore appena avviato risponda (di solito meno di uno)
 _TEST_PORT_OFFSET = 1  # la prova di una versione nuova: sulla porta dopo quella del motore
 _MAX_BINARY = 64 * 1024 * 1024
 _CHUNK = 64 * 1024
+_NO_WINDOW = 0x08000000  # CREATE_NO_WINDOW: su Windows il motore senza finestra della console
+_NEW_GROUP = 0x00000200  # CREATE_NEW_PROCESS_GROUP
 
 
 class EngineError(Exception):
@@ -51,30 +64,59 @@ def version_tuple(text):
     return tuple(int(n) for n in re.findall(r"\d+", text or "")[:3])
 
 
-def detect_abi(machine=None, exists=os.path.exists):
-    """Il file del motore da usare: arm64 o x86_64 se il sistema ha il linker a 64 bit (anche con Kodi a 32 bit, che
-    vede "armv8l"), armv7 per Android a 32 bit."""
-    machine = (machine or platform.machine()).lower()
-    has64 = exists("/system/bin/linker64")
-    if machine in ("aarch64", "arm64", "armv8l", "armv8") and has64:
-        return "arm64"
-    if machine in ("x86_64", "amd64") and has64:
-        return "x86_64"
-    if machine.startswith("arm") or machine in ("aarch64", "arm64"):
-        return "armv7"
-    raise EngineError(f"processore non supportato dal motore: {machine}")
-
-
-def internal_root(env=None, isdir=os.path.isdir):
-    """La cartella del motore nella memoria interna di Kodi. Il pacchetto di Kodi si ricava da HOME, che su Android è
-    la cartella esterna dell'app (/storage/emulated/0/Android/data/<pacchetto>/files)."""
+def detect_system(env=None, exists=os.path.exists, platform_name=None):
+    """"android", "linux" o "windows" (il Python di Kodi su Android dice "linux": lo si riconosce da Android)."""
     env = os.environ if env is None else env
+    name = platform_name or sys.platform
+    if name.startswith("win"):
+        return "windows"
+    if name == "android" or env.get("ANDROID_ROOT") or env.get("ANDROID_DATA") or exists("/system/build.prop"):
+        return "android"
+    if name.startswith("linux"):
+        return "linux"
+    raise EngineError(f"sistema non supportato dal motore: {name}")
+
+
+def detect_abi(machine=None, exists=os.path.exists, system="android"):
+    """Il processore per il file del motore. Su Android arm64 o x86_64 se il sistema ha il linker a 64 bit (anche con
+    Kodi a 32 bit, che vede "armv8l"), armv7 per Android a 32 bit."""
+    machine = (machine or platform.machine()).lower()
+    if system == "android":
+        has64 = exists("/system/bin/linker64")
+        if machine in ("aarch64", "arm64", "armv8l", "armv8") and has64:
+            return "arm64"
+        if machine in ("x86_64", "amd64") and has64:
+            return "x86_64"
+        if machine.startswith("arm") or machine in ("aarch64", "arm64"):
+            return "armv7"
+    else:
+        if machine in ("x86_64", "amd64"):
+            return "x86_64"
+        if machine in ("aarch64", "arm64"):
+            return "arm64"
+        if system == "linux" and machine in ("armv7l", "armv8l", "armv7"):
+            return "armv7"
+        if system == "linux" and machine.startswith("armv6"):
+            return "armv6"
+    raise EngineError(f"processore non supportato dal motore: {machine} ({system})")
+
+
+def internal_root(env=None, isdir=os.path.isdir, system=None, fallback=None):
+    """La cartella del motore. Android: nella memoria interna di Kodi (il pacchetto si ricava da HOME, che su
+    Android è la cartella esterna dell'app, /storage/emulated/0/Android/data/<pacchetto>/files). Linux e Windows:
+    fallback/motore (la cartella dati dell'addon)."""
+    env = os.environ if env is None else env
+    system = system or detect_system(env)
+    if system != "android":
+        if not fallback:
+            raise EngineError("cartella dati dell'addon non indicata")
+        return os.path.join(fallback, "motore")
     found = re.search(r"/Android/data/([^/]+)/", (env.get("HOME") or "") + "/")
     package = found[1] if found else "org.xbmc.kodi"
     for base in (f"/data/user/0/{package}/files", f"/data/data/{package}/files"):
         if isdir(base):
             return os.path.join(base, "zawardo-acestream")
-    raise EngineError("cartella interna di Kodi non trovata (il motore gira solo su Android)")
+    raise EngineError("cartella interna di Kodi non trovata")
 
 
 def _context():
@@ -112,30 +154,53 @@ def local_get(url, timeout=3):
         return response.read()
 
 
-def extract_binary(data):
-    """Il programma "outpace" dall'archivio della release (.tar.gz), senza estrarre altro."""
+def extract_binary(data, windows=False):
+    """Il programma dall'archivio della release ("outpace" da un .tar.gz, "outpace.exe" da uno .zip per Windows),
+    senza estrarre altro."""
+    name, magic = ("outpace.exe", b"MZ") if windows else ("outpace", b"\x7fELF")
+    binary = None
     try:
-        with tarfile.open(fileobj=io.BytesIO(data), mode="r:gz") as tar:
-            for member in tar.getmembers():
-                if member.isfile() and os.path.basename(member.name) == "outpace" and member.size <= _MAX_BINARY:
-                    with tar.extractfile(member) as f:
-                        binary = f.read()
-                    if binary[:4] == b"\x7fELF":
-                        return binary
-    except (tarfile.TarError, OSError, EOFError) as e:
+        if windows:
+            with zipfile.ZipFile(io.BytesIO(data)) as archive:
+                for info in archive.infolist():
+                    if os.path.basename(info.filename) == name and info.file_size <= _MAX_BINARY:
+                        binary = archive.read(info)
+                        break
+        else:
+            with tarfile.open(fileobj=io.BytesIO(data), mode="r:gz") as tar:
+                for member in tar.getmembers():
+                    if member.isfile() and os.path.basename(member.name) == name and member.size <= _MAX_BINARY:
+                        with tar.extractfile(member) as f:
+                            binary = f.read()
+                        break
+    except (tarfile.TarError, zipfile.BadZipFile, OSError, EOFError) as e:
         raise EngineError(f"archivio del motore illeggibile: {e}") from None
+    if binary and binary.startswith(magic):
+        return binary
     raise EngineError("nell'archivio del motore non c'è il programma")
+
+
+def _digest_from(text, name):
+    """L'impronta di name in un file di impronte ("<impronta>  <nome>" per riga, o solo l'impronta)."""
+    for line in text.splitlines():
+        parts = line.split()
+        if len(parts) == 1 and re.fullmatch(r"[0-9a-fA-F]{64}", parts[0]):
+            return parts[0].lower()
+        if len(parts) >= 2 and parts[-1].lstrip("*") == name:
+            return parts[0].lower()
+    return ""
 
 
 class Engine:
     def __init__(self, root, log_path, log=lambda text: None, fetch=open_url, local=local_get,
-                 popen=subprocess.Popen, abi=None, now=time.time, sleep=time.sleep):
+                 popen=subprocess.Popen, abi=None, now=time.time, sleep=time.sleep, system=None):
         self.root = root
         self.engines = os.path.join(root, "engines")
         self.state_path = os.path.join(root, "stato.json")
         self.log_path = log_path
         self.log, self.fetch, self.local, self.popen = log, fetch, local, popen
         self.now, self.sleep = now, sleep
+        self.system = system or detect_system()
         self._abi = abi
         self.proc = None
         self.port = None
@@ -143,8 +208,12 @@ class Engine:
     @property
     def abi(self):
         if self._abi is None:
-            self._abi = detect_abi()
+            self._abi = detect_abi(system=self.system)
         return self._abi
+
+    @property
+    def windows(self):
+        return self.system == "windows"
 
     # ---- stato ----
 
@@ -166,7 +235,7 @@ class Engine:
         os.replace(tmp, self.state_path)
 
     def binary(self, version):
-        return os.path.join(self.engines, version, "outpace")
+        return os.path.join(self.engines, version, "outpace.exe" if self.windows else "outpace")
 
     def current(self):
         """La versione in uso, se il suo file c'è."""
@@ -176,35 +245,38 @@ class Engine:
     # ---- versioni ----
 
     def latest(self):
-        """(versione, url dell'archivio, url dell'impronta, byte) dell'ultima release per questo processore."""
+        """(versione, url dell'archivio, url delle impronte, nome dell'archivio) dell'ultima release per questo
+        sistema e processore."""
         try:
             data = json.loads(self.fetch(RELEASES, accept="application/vnd.github+json"))
             version = str(data["tag_name"]).lstrip("v")
-            assets = {a["name"]: a for a in data.get("assets") or []}
+            assets = {a["name"]: a["browser_download_url"] for a in data.get("assets") or []}
         except (OSError, ValueError, KeyError, TypeError) as e:
             raise EngineError(f"versioni del motore non lette da GitHub: {e}") from None
-        name = f"outpace-{version}-{_TRIPLES[self.abi]}.tar.gz"
-        if name not in assets or name + ".sha256" not in assets:
-            raise EngineError(f"nella versione {version} manca il motore per {self.abi}")
-        return (version, assets[name]["browser_download_url"], assets[name + ".sha256"]["browser_download_url"],
-                int(assets[name].get("size") or 0))
+        triple = _TRIPLES.get((self.system, self.abi))
+        name = f"outpace-{version}-{triple}" + (".zip" if self.windows else ".tar.gz")
+        sums = assets.get(name + ".sha256") or assets.get("SHA256SUMS")
+        if not triple or name not in assets or not sums:
+            raise EngineError(f"nella versione {version} manca il motore per {self.system} {self.abi}")
+        return version, assets[name], sums, name
 
-    def install(self, version, url, sha_url, progress=None):
+    def install(self, version, url, sha_url, name="", progress=None):
         """Scarica e verifica la versione, la mette in engines/<versione> (non la rende quella in uso)."""
         try:
             data = self.fetch(url, progress=progress, timeout=120)
-            want = self.fetch(sha_url).decode("ascii", "replace").split()[0].lower()
-        except (OSError, ValueError, IndexError) as e:
+            want = _digest_from(self.fetch(sha_url).decode("ascii", "replace"), name or url.rsplit("/", 1)[-1])
+        except (OSError, ValueError) as e:
             raise EngineError(f"motore {version} non scaricato: {e}") from None
-        if hashlib.sha256(data).hexdigest() != want:
+        if not want or hashlib.sha256(data).hexdigest() != want:
             raise EngineError(f"motore {version}: l'impronta non corrisponde, scaricamento scartato")
-        binary = extract_binary(data)
+        binary = extract_binary(data, self.windows)
         tmp = os.path.join(self.engines, version + ".nuovo")
         shutil.rmtree(tmp, ignore_errors=True)
         os.makedirs(tmp)
-        with open(os.path.join(tmp, "outpace"), "wb") as f:
+        path = os.path.join(tmp, os.path.basename(self.binary(version)))
+        with open(path, "wb") as f:
             f.write(binary)
-        os.chmod(os.path.join(tmp, "outpace"), 0o700)
+        os.chmod(path, 0o700)
         final = os.path.join(self.engines, version)
         shutil.rmtree(final, ignore_errors=True)
         os.replace(tmp, final)
@@ -218,12 +290,12 @@ class Engine:
         current = self.current()
         if current and not force and self.now() - self.state().get("controllato", 0) < CHECK_EVERY:
             return None
-        version, url, sha_url, _ = self.latest()
+        version, url, sha_url, name = self.latest()
         self._save_state(controllato=int(self.now()))
         if current and version_tuple(version) <= version_tuple(current):
             return None
         self.log(f"motore {version} disponibile (in uso: {current or 'nessuno'}): lo scarico")
-        self.install(version, url, sha_url, progress)
+        self.install(version, url, sha_url, name, progress)
         try:
             self.start(port + _TEST_PORT_OFFSET, version)
         except EngineError:
@@ -232,9 +304,9 @@ class Engine:
         finally:
             self.stop()
         self._save_state(attuale=version)
-        for name in os.listdir(self.engines):
-            if name != version:
-                shutil.rmtree(os.path.join(self.engines, name), ignore_errors=True)
+        for entry in os.listdir(self.engines):
+            if entry != version:
+                shutil.rmtree(os.path.join(self.engines, entry), ignore_errors=True)
         self.log(f"motore {version} in uso")
         return version
 
@@ -243,6 +315,10 @@ class Engine:
     def env(self, port):
         return dict(os.environ, OUTPACE_BIND=f"127.0.0.1:{port}", OUTPACE_DATA_DIR=os.path.join(self.root, "data"),
                     OUTPACE_CACHE_DIR=os.path.join(self.root, "cache"), OUTPACE_ACE_COMPAT="true")
+
+    def command(self, version):
+        binary = self.binary(version)
+        return [_LINKERS[self.abi], binary, "serve"] if self.system == "android" else [binary, "serve"]
 
     def running(self):
         return self.proc is not None and self.proc.poll() is None
@@ -262,11 +338,11 @@ class Engine:
         version = version or self.current()
         if not version:
             raise EngineError("motore non ancora scaricato")
-        cmd = [_LINKERS[self.abi], self.binary(version), "serve"]
+        extra = {"creationflags": _NO_WINDOW | _NEW_GROUP} if self.windows else {"start_new_session": True}
         os.makedirs(self.root, exist_ok=True)
         with open(self.log_path, "wb") as log:
-            self.proc = self.popen(cmd, stdout=log, stderr=subprocess.STDOUT, env=self.env(port), cwd=self.root,
-                                   start_new_session=True)
+            self.proc = self.popen(self.command(version), stdout=log, stderr=subprocess.STDOUT, env=self.env(port),
+                                   cwd=self.root, **extra)
         self.port = port
         self._save_state(pid=self.proc.pid)
         deadline = self.now() + _HEALTH_TIMEOUT
@@ -296,25 +372,43 @@ class Engine:
             proc.wait()
         self._save_state(pid=None)
 
+    def _is_ours(self, pid):
+        """Il processo pid è un nostro motore? Linux e Android: dalla riga di comando; Windows: dal nome."""
+        if self.windows:
+            try:
+                out = subprocess.run(["tasklist", "/FI", f"PID eq {pid}", "/FO", "CSV", "/NH"], capture_output=True,
+                                     text=True, timeout=10, creationflags=_NO_WINDOW).stdout
+            except (OSError, subprocess.SubprocessError):
+                return False
+            return out.lower().startswith('"outpace.exe"')
+        try:
+            with open(f"/proc/{pid}/cmdline", "rb") as f:
+                return self.engines.encode() in f.read()
+        except OSError:
+            return False
+
     def stop_leftover(self):
         """Un motore rimasto acceso da una sessione di Kodi finita male (pid in stato.json, ed è proprio il nostro)."""
         pid = self.state().get("pid")
         if not pid:
             return
         try:
-            with open(f"/proc/{int(pid)}/cmdline", "rb") as f:
-                ours = self.engines.encode() in f.read()
-        except (OSError, ValueError):
-            ours = False
-        if ours:
+            pid = int(pid)
+        except ValueError:
+            pid = 0
+        if pid and self._is_ours(pid):
             self.log(f"fermo il motore rimasto acceso (pid {pid})")
             try:
-                os.kill(int(pid), signal.SIGTERM)
-                for _ in range(20):
-                    self.sleep(0.25)
-                    os.kill(int(pid), 0)
-                os.kill(int(pid), signal.SIGKILL)
-            except OSError:
+                if self.windows:
+                    subprocess.run(["taskkill", "/PID", str(pid), "/F"], capture_output=True, timeout=10,
+                                   creationflags=_NO_WINDOW)
+                else:
+                    os.kill(pid, signal.SIGTERM)
+                    for _ in range(20):
+                        self.sleep(0.25)
+                        os.kill(pid, 0)
+                    os.kill(pid, signal.SIGKILL)
+            except (OSError, subprocess.SubprocessError):
                 pass
         self._save_state(pid=None)
 

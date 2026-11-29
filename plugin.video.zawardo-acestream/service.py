@@ -215,7 +215,7 @@ def main():
     profile = xbmcvfs.translatePath(xbmcaddon.Addon(ADDON_ID).getAddonInfo("profile"))
     os.makedirs(profile, exist_ok=True)
     try:
-        root = engine.internal_root()
+        root = engine.internal_root(fallback=profile)
     except engine.EngineError as e:
         log(str(e), xbmc.LOGWARNING)
         return

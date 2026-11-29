@@ -8,6 +8,7 @@ import subprocess
 import sys
 import tarfile
 import time
+import zipfile
 
 import pytest
 
@@ -15,6 +16,15 @@ from resources.lib import engine
 from resources.lib.engine import Engine, EngineError
 
 ELF = b"\x7fELF" + b"\x01" * 60
+EXE = b"MZ" + b"\x90" * 60
+
+
+def zipball(version, triple="x86_64-pc-windows-msvc", content=EXE):
+    data = io.BytesIO()
+    with zipfile.ZipFile(data, "w") as z:
+        z.writestr(f"outpace-{version}-{triple}/README.md", b"leggimi")
+        z.writestr(f"outpace-{version}-{triple}/outpace.exe", content)
+    return data.getvalue()
 
 
 def tarball(version, triple="armv7-linux-androideabi", content=ELF):
@@ -29,7 +39,8 @@ def tarball(version, triple="armv7-linux-androideabi", content=ELF):
 
 
 class Net:
-    """GitHub finto: la release `version` con l'archivio per armv7 e arm64 (e l'impronta, giusta o no)."""
+    """GitHub finto: la release `version` come quella vera: per Android archivi con l'impronta accanto (.sha256),
+    per Linux e Windows (zip) le impronte in SHA256SUMS. L'impronta può essere sbagliata."""
 
     def __init__(self, version="1.4.0", bad_sha=False):
         self.calls, self.files = [], {}
@@ -37,15 +48,21 @@ class Net:
 
     def publish(self, version, bad_sha=False):
         self.version = version
-        assets = []
-        for triple in ("armv7-linux-androideabi", "aarch64-linux-android"):
-            name = f"outpace-{version}-{triple}.tar.gz"
-            body = tarball(version, triple)
+        assets, sums = [], []
+        for triple in ("armv7-linux-androideabi", "aarch64-linux-android", "x86_64-unknown-linux-musl",
+                       "x86_64-pc-windows-msvc"):
+            windows = "windows" in triple
+            name = f"outpace-{version}-{triple}" + (".zip" if windows else ".tar.gz")
+            body = zipball(version, triple) if windows else tarball(version, triple)
             digest = "0" * 64 if bad_sha else hashlib.sha256(body).hexdigest()
             self.files[f"https://dl.test/{name}"] = body
-            self.files[f"https://dl.test/{name}.sha256"] = f"{digest}  {name}\n".encode()
-            assets += [{"name": name, "browser_download_url": f"https://dl.test/{name}", "size": len(body)},
-                       {"name": name + ".sha256", "browser_download_url": f"https://dl.test/{name}.sha256"}]
+            assets.append({"name": name, "browser_download_url": f"https://dl.test/{name}", "size": len(body)})
+            if "android" in triple:
+                self.files[f"https://dl.test/{name}.sha256"] = f"{digest}  {name}\n".encode()
+                assets.append({"name": name + ".sha256", "browser_download_url": f"https://dl.test/{name}.sha256"})
+            sums.append(f"{digest}  {name}")
+        self.files["https://dl.test/SHA256SUMS"] = "\n".join(sums).encode()
+        assets.append({"name": "SHA256SUMS", "browser_download_url": "https://dl.test/SHA256SUMS"})
         self.files[engine.RELEASES] = json.dumps({"tag_name": f"v{version}", "assets": assets}).encode()
 
     def __call__(self, url, accept=None, progress=None, timeout=30):
@@ -84,13 +101,14 @@ class Proc:
 class Lab:
     """Engine con rete, processi e /healthz finti; il tempo avanza da solo a ogni attesa."""
 
-    def __init__(self, tmp_path, net=None, abi="armv7", healthy=True, alive=True, ignores_term=False):
+    def __init__(self, tmp_path, net=None, abi="armv7", healthy=True, alive=True, ignores_term=False,
+                 system="android"):
         self.net = net or Net()
         self.procs, self.healthy, self.alive, self.ignores_term = [], healthy, alive, ignores_term
         self.clock = [1_000_000.0]
         self.engine = Engine(str(tmp_path / "interna" / "zawardo-acestream"), str(tmp_path / "motore.log"),
                              fetch=self.net, local=self.local, popen=self.popen, abi=abi, now=lambda: self.clock[0],
-                             sleep=self.sleep)
+                             sleep=self.sleep, system=system)
 
     def popen(self, cmd, **kwargs):
         kwargs["stdout"].write(b"outpace: avvio\nerrore finto\n")
@@ -125,11 +143,76 @@ def test_processore_non_supportato():
 
 def test_cartella_interna_dal_pacchetto_di_kodi():
     env = {"HOME": "/storage/emulated/0/Android/data/org.xbmc.kodi.beta/files"}
-    assert engine.internal_root(env, isdir=lambda p: p == "/data/user/0/org.xbmc.kodi.beta/files") == \
-        "/data/user/0/org.xbmc.kodi.beta/files/zawardo-acestream"
-    assert engine.internal_root({}, isdir=lambda p: p == "/data/data/org.xbmc.kodi/files").startswith("/data/data/")
+    assert engine.internal_root(env, isdir=lambda p: p == "/data/user/0/org.xbmc.kodi.beta/files", system="android") \
+        == "/data/user/0/org.xbmc.kodi.beta/files/zawardo-acestream"
+    assert engine.internal_root({}, isdir=lambda p: p == "/data/data/org.xbmc.kodi/files",
+                                system="android").startswith("/data/data/")
     with pytest.raises(EngineError):
-        engine.internal_root({"HOME": "/home/io"}, isdir=lambda p: False)  # non Android
+        engine.internal_root({}, isdir=lambda p: False, system="android")
+
+
+def test_cartella_su_linux_e_windows():
+    """Fuori da Android il motore sta nella cartella dati dell'addon."""
+    assert engine.internal_root({}, system="linux", fallback="/home/io/.kodi/addon_data/x") == \
+        os.path.join("/home/io/.kodi/addon_data/x", "motore")
+    with pytest.raises(EngineError):
+        engine.internal_root({}, system="windows")
+
+
+@pytest.mark.parametrize("env, platform_name, build_prop, system", [
+    ({"ANDROID_ROOT": "/system"}, "linux", False, "android"),  # il Python di Kodi su Android dice "linux"
+    ({}, "linux", True, "android"),
+    ({}, "linux", False, "linux"),
+    ({}, "win32", False, "windows"),
+])
+def test_quale_sistema(env, platform_name, build_prop, system):
+    assert engine.detect_system(env, exists=lambda p: build_prop, platform_name=platform_name) == system
+
+
+@pytest.mark.parametrize("machine, system, abi", [
+    ("x86_64", "linux", "x86_64"), ("aarch64", "linux", "arm64"), ("armv7l", "linux", "armv7"),
+    ("armv6l", "linux", "armv6"), ("AMD64", "windows", "x86_64"), ("ARM64", "windows", "arm64"),
+])
+def test_processore_fuori_da_android(machine, system, abi):
+    assert engine.detect_abi(machine, exists=lambda p: False, system=system) == abi
+
+
+def test_linux(tmp_path):
+    """Linux: il file musl, l'impronta da SHA256SUMS, il motore avviato direttamente (senza linker)."""
+    lab = Lab(tmp_path, abi="x86_64", system="linux")
+    assert lab.engine.update(6888) == "1.4.0"
+    assert any(url.endswith("x86_64-unknown-linux-musl.tar.gz") for url in lab.net.calls)
+    assert "https://dl.test/SHA256SUMS" in lab.net.calls
+    lab.engine.start(6888)
+    proc = lab.procs[-1]
+    assert proc.cmd == [lab.engine.binary("1.4.0"), "serve"] and proc.kwargs["start_new_session"]
+    assert open(lab.engine.binary("1.4.0"), "rb").read() == ELF
+
+
+def test_windows(tmp_path):
+    """Windows: lo zip con outpace.exe, l'impronta da SHA256SUMS, il motore senza finestra della console."""
+    lab = Lab(tmp_path, abi="x86_64", system="windows")
+    assert lab.engine.update(6888) == "1.4.0"
+    binary = lab.engine.binary("1.4.0")
+    assert binary.endswith(os.path.join("1.4.0", "outpace.exe")) and open(binary, "rb").read() == EXE
+    lab.engine.start(6888)
+    proc = lab.procs[-1]
+    assert proc.cmd == [binary, "serve"] and proc.kwargs["creationflags"] & 0x08000000
+    assert "start_new_session" not in proc.kwargs
+
+
+def test_windows_impronta_sbagliata(tmp_path):
+    lab = Lab(tmp_path, net=Net(bad_sha=True), abi="x86_64", system="windows")
+    with pytest.raises(EngineError, match="impronta"):
+        lab.engine.update(6888)
+    assert lab.engine.current() is None
+
+
+def test_impronte_in_un_file_solo():
+    sums = "a" * 64 + "  outpace-1.4.0-x.zip\n" + "b" * 64 + " *outpace-1.4.0-y.tar.gz\n"
+    assert engine._digest_from(sums, "outpace-1.4.0-y.tar.gz") == "b" * 64
+    assert engine._digest_from("c" * 64 + "\n", "qualsiasi") == "c" * 64  # file .sha256 con la sola impronta
+    assert engine._digest_from(sums, "manca.zip") == ""
 
 
 def test_primo_scaricamento_e_prova(tmp_path):
@@ -217,6 +300,9 @@ def test_archivio_senza_programma():
         engine.extract_binary(tarball("1.4.0", content=b"non un ELF"))
     with pytest.raises(EngineError):
         engine.extract_binary(b"non un archivio")
+    with pytest.raises(EngineError):
+        engine.extract_binary(zipball("1.4.0", content=b"non un exe"), windows=True)
+    assert engine.extract_binary(zipball("1.4.0"), windows=True) == EXE
 
 
 @pytest.mark.skipif(not sys.platform.startswith("linux"), reason="serve /proc")

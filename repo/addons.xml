@@ -64,7 +64,7 @@
         </assets>
     </extension>
 </addon>
-<addon id="plugin.video.zawardo-acestream" name="Zawardo AceStream" version="0.2.0" provider-name="zawardo">
+<addon id="plugin.video.zawardo-acestream" name="Zawardo AceStream" version="0.3.0" provider-name="zawardo">
     <requires>
         <import addon="xbmc.python" version="3.0.1"/>
         <import addon="script.module.certifi" optional="true"/>
@@ -76,11 +76,12 @@
     <extension point="xbmc.addon.metadata">
         <summary lang="it_IT">Stream Ace Stream col motore Outpace dentro Kodi, senza app esterne</summary>
         <summary lang="en_GB">Ace Stream streams with the Outpace engine inside Kodi, no external app</summary>
-        <description lang="it_IT">Preferiti, cronologia, la lista condivisa da Telegram e importazione dei link Ace Stream da una pagina, una lista M3U, un testo o un JSON. Il motore è Outpace (open source, AGPL-3.0): l'addon lo scarica da GitHub verificandone l'impronta, lo tiene aggiornato, lo accende solo mentre si guarda e lo spegne subito dopo. Solo Android.</description>
-        <description lang="en_GB">Favourites, history and import of Ace Stream links from a page, an M3U list or text. The engine is Outpace (open source, AGPL-3.0): the add-on downloads it from GitHub with checksum verification, keeps it up to date, runs it only while watching and stops it right after. Android only.</description>
-        <platform>android</platform>
+        <description lang="it_IT">Preferiti, cronologia, la lista condivisa da Telegram e importazione dei link Ace Stream da una pagina, una lista M3U, un testo o un JSON. Il motore è Outpace (open source, AGPL-3.0): l'addon lo scarica da GitHub verificandone l'impronta, lo tiene aggiornato, lo accende solo mentre si guarda e lo spegne subito dopo. Android, Linux e Windows.</description>
+        <description lang="en_GB">Favourites, history and import of Ace Stream links from a page, an M3U list or text. The engine is Outpace (open source, AGPL-3.0): the add-on downloads it from GitHub with checksum verification, keeps it up to date, runs it only while watching and stops it right after. Android, Linux and Windows.</description>
+        <platform>android linux windows</platform>
         <license>Uso privato</license>
-        <news>0.2.0: «Preferiti da Telegram»: la lista condivisa che gli amministratori caricano sul bot (/xdcc ace); collegamento a Telegram come negli altri addon.
+        <news>0.3.0: anche su Windows e Linux (anche LibreELEC/CoreELEC): il motore Outpace per quei sistemi, scaricato e aggiornato allo stesso modo.
+0.2.0: «Preferiti da Telegram»: la lista condivisa che gli amministratori caricano sul bot (/xdcc ace); collegamento a Telegram come negli altri addon.
 0.1.2: preferiti da spostare su, giù o in cima (tenendo premuto OK).
 0.1.1: nessun cambiamento per chi lo usa (file delle traduzioni sistemati).
 0.1.0: prima versione: motore Outpace dentro Kodi (si scarica, si aggiorna e si spegne da solo), preferiti, cronologia, importazione dei link.</news>

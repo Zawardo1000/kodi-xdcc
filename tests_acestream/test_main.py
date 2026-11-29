@@ -31,7 +31,7 @@ def test_menu(addon):
     addon.router("")
     labels = [item.label for _, item, _ in listed()]
     assert labels == ["Preferiti", "Preferiti da Telegram", "Cronologia", "Importa link (pagina, lista M3U, testo)",
-                      "Motore Outpace: solo su Android", "Apri un ID o un link (prova)", "Impostazioni"]
+                      "Motore Outpace: si scarica alla prima visione", "Apri un ID o un link (prova)", "Impostazioni"]
 
 
 def test_guarda(addon, engine_on):

@@ -111,9 +111,9 @@ def request_engine(dialog):
 
 def engine_label():
     try:
-        version = engine.Engine(engine.internal_root(), "").current()
-    except engine.EngineError:
-        return "Motore Outpace: solo su Android"
+        version = engine.Engine(engine.internal_root(fallback=profile_path("")), "").current()
+    except engine.EngineError as e:
+        return f"Motore Outpace: {e}"
     return f"Motore Outpace {version}" if version else "Motore Outpace: si scarica alla prima visione"
 
 

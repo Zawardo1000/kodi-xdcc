@@ -55,13 +55,16 @@ stesso repository (Add-on video → **Zawardo XDCC Direct**).
   o una serie dalla videoteca spariscono anche da lì. Se il file di un film salvato non c'è più nei bot, al play si
   sceglie un'altra versione dello stesso film, che da lì in poi prende il suo posto.
 
-## Zawardo AceStream (solo Android)
+## Zawardo AceStream (Android, Linux, Windows)
 
 `plugin.video.zawardo-acestream` guarda gli stream Ace Stream col motore open source
 [Outpace](https://github.com/outpace-stream/outpace-engine) (AGPL-3.0), senza app esterne.
-- **Motore dentro Kodi:** l'addon scarica da GitHub il motore per il processore della TV, ne verifica l'impronta e lo
-  tiene nella cartella interna di Kodi. Lo avvia col linker di sistema (Android non lascia eseguire i file delle app,
-  ma sì caricarli come codice) solo quando si guarda, e lo spegne 30 secondi dopo la fine (impostazione).
+- **Motore dentro Kodi:** l'addon scarica da GitHub il motore per il sistema e il processore, ne verifica l'impronta
+  e lo avvia solo quando si guarda, spegnendolo 30 secondi dopo la fine (impostazione).
+  - Android: nella cartella interna di Kodi, avviato col linker di sistema (Android non lascia eseguire i file delle
+    app, ma sì caricarli come codice).
+  - Linux (anche LibreELEC/CoreELEC) e Windows: nella cartella dati dell'addon, avviato direttamente (su Windows
+    senza finestra). Al primo avvio Windows può chiedere il permesso del firewall per le connessioni del motore.
 - **Aggiornamenti:** un controllo al giorno, a motore spento; la versione nuova si prova prima di usarla.
 - **Menu:** preferiti (tenendo premuto OK: rinomina, sposta su/giù/in cima, togli), cronologia (col nome che dà il motore) e «Importa link»: da un file (pagina HTML, lista M3U,
   testo; per esempio mandato alla TV con LocalSend) legge i link `acestream://` col loro nome e fa scegliere quali
