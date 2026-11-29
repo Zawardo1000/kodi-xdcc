@@ -10,6 +10,8 @@ window = {}  # proprietà della finestra principale (Window(10000))
 home = {"path": ""}  # cartella vera al posto di special://home/
 labels = {}  # InfoLabel di Kodi (System.FriendlyName, ...)
 conditions = set()  # condizioni vere (System.Platform.Android, ...)
+kodi_settings = {}  # impostazioni di Kodi lette e cambiate via JSON-RPC (Settings.GetSettingValue/SetSettingValue)
+jsonrpc = {"down": False}  # down: Kodi risponde con un errore a ogni chiamata JSON-RPC
 answers = {"input": "", "yesno": False, "select": -1, "canceled": [], "browse": "", "multiselect": None}
 # canceled: iscanceled() a ogni giro (poi False); browse: il file scelto; multiselect: gli indici scelti (None: annullato)
 
@@ -24,6 +26,9 @@ def reset():
     home["path"] = ""
     labels.clear()
     conditions.clear()
+    kodi_settings.clear()
+    kodi_settings.update({"audiooutput.passthrough": True, "audiooutput.channels": 8})
+    jsonrpc["down"] = False
 
 
 class _Tag:
@@ -164,6 +169,26 @@ class Addon:
         calls.append(("impostazioni",))
 
 
+def _jsonrpc(request):
+    """xbmc.executeJSONRPC: solo la lettura e il cambio delle impostazioni."""
+    import json
+    req = json.loads(request)
+    method, params = req["method"], req.get("params", {})
+    reply = {"id": req.get("id"), "jsonrpc": "2.0"}
+    setting = params.get("setting")
+    if jsonrpc["down"] or setting not in kodi_settings:
+        reply["error"] = {"code": -32602, "message": "Invalid params."}
+    elif method == "Settings.GetSettingValue":
+        reply["result"] = {"value": kodi_settings[setting]}
+    elif method == "Settings.SetSettingValue":
+        calls.append(("setting", setting, params["value"]))
+        kodi_settings[setting] = params["value"]
+        reply["result"] = True
+    else:
+        reply["error"] = {"code": -32601, "message": "Method not found."}
+    return json.dumps(reply)
+
+
 def _plugin_call(name):
     return lambda *args, **kwargs: calls.append((name, args, kwargs))
 
@@ -174,6 +199,7 @@ def install():
     xbmc.Monitor = Monitor
     xbmc.Player = Player
     xbmc.executebuiltin = lambda command: calls.append(("builtin", command))
+    xbmc.executeJSONRPC = _jsonrpc
     xbmc.log = lambda message, level=0: calls.append(("log", message))
     xbmc.LOGINFO, xbmc.LOGWARNING = 1, 2
     xbmc.getInfoLabel = lambda label: labels.get(label, "")

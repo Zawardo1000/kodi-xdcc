@@ -54,6 +54,10 @@ _TRIPLES = {
 _LINKERS = {"arm64": "/system/bin/linker64", "x86_64": "/system/bin/linker64", "armv7": "/system/bin/linker"}
 _HEALTH_TIMEOUT = 15  # secondi perché il motore appena avviato risponda (di solito meno di uno)
 PEER_PORT = 8631  # P2P: non la 8621 del motore ufficiale Ace Stream
+DEFAULT_PEERS = 8  # peer da cui un canale scarica insieme (di serie Outpace ne usa 4: sulla Xiaomi, non raggiungibile
+# da fuori, 2-4 peer attivi e blocchi di 12 s quando smettevano di consegnare)
+STALE_TIMEOUT_MS = 6000  # senza dati nuovi per tanto il motore lascia i suoi peer e ne cerca altri (di serie 12 s:
+# sulla Xiaomi, con 8 peer rimasti tutti su un ramo in ritardo, 12 s fermo + 4 per ricollegarsi = video bloccato)
 _PORT_TRIES = 20
 _TEST_PORT_OFFSET = 1  # la prova di una versione nuova: sulla porta dopo quella del motore
 _MAX_BINARY = 64 * 1024 * 1024
@@ -221,6 +225,7 @@ class Engine:
         self.log, self.fetch, self.local, self.popen = log, fetch, local, popen
         self.now, self.sleep = now, sleep
         self.system = system or detect_system()
+        self.peers = DEFAULT_PEERS
         self._abi = abi
         self.proc = None
         self.port = None
@@ -335,7 +340,10 @@ class Engine:
     def env(self, port, peer_port=PEER_PORT):
         return dict(os.environ, OUTPACE_BIND=f"127.0.0.1:{port}", OUTPACE_DATA_DIR=os.path.join(self.root, "data"),
                     OUTPACE_CACHE_DIR=os.path.join(self.root, "cache"), OUTPACE_ACE_COMPAT="true",
-                    OUTPACE_PEER_LISTEN=f"0.0.0.0:{peer_port}", OUTPACE_RTMP_BIND="127.0.0.1:0")
+                    OUTPACE_PEER_LISTEN=f"0.0.0.0:{peer_port}", OUTPACE_RTMP_BIND="127.0.0.1:0",
+                    OUTPACE_MAX_ACTIVE_UPSTREAMS=str(self.peers),
+                    OUTPACE_MAX_PARALLEL_CONNECT=str(max(12, self.peers * 3)),  # dopo un blocco: peer nuovi prima
+                    OUTPACE_STALE_UPSTREAM_TIMEOUT_MS=str(STALE_TIMEOUT_MS))
 
     def command(self, version):
         binary = self.binary(version)
@@ -362,6 +370,12 @@ class Engine:
         extra = {"creationflags": _NO_WINDOW | _NEW_GROUP} if self.windows else {"start_new_session": True}
         peer = free_port(PEER_PORT, "0.0.0.0", avoid={port})
         os.makedirs(self.root, exist_ok=True)
+        if os.path.exists(self.log_path):  # quello della volta prima resta (motore.old.log), per capire cos'è successo
+            base, ext = os.path.splitext(self.log_path)
+            try:
+                os.replace(self.log_path, base + ".old" + ext)
+            except OSError:
+                pass
         with open(self.log_path, "wb") as log:
             self.proc = self.popen(self.command(version), stdout=log, stderr=subprocess.STDOUT,
                                    env=self.env(port, peer), cwd=self.root, **extra)

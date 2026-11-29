@@ -66,6 +66,12 @@ stesso repository (Add-on video → **Zawardo XDCC Direct**).
   - Linux (anche LibreELEC/CoreELEC) e Windows: nella cartella dati dell'addon, avviato direttamente (su Windows
     senza finestra). Al primo avvio Windows può chiedere il permesso del firewall per le connessioni del motore.
 - **Aggiornamenti:** un controllo al giorno, a motore spento; la versione nuova si prova prima di usarla.
+- **Peer:** 8 insieme (impostazione; Outpace da solo ne usa 4); se per 6 secondi non arriva niente di nuovo il
+  motore lascia quelli che ha e ne cerca altri (di serie 12).
+- **Audio:** durante i canali Kodi va in stereo e decodifica lui l'audio, senza passthrough: in passthrough, per
+  rimettere a posto la sincronia, fermava l'audio per un attimo più volte di fila (microblocchi per i primi
+  15-30 secondi). Le impostazioni audio di prima si salvano e tornano appena non si guarda più un canale,
+  all'uscita da Kodi o, dopo un crash, al suo riavvio.
 - **Menu:** preferiti (tenendo premuto OK: rinomina, sposta su/giù/in cima, togli), cronologia (col nome che dà il motore) e «Importa link»: da un file (pagina HTML, lista M3U,
   testo; per esempio mandato alla TV con LocalSend) legge i link `acestream://` col loro nome e fa scegliere quali
   mettere nei preferiti. Scrivere un ID a mano serve solo per le prove.

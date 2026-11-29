@@ -12,12 +12,20 @@ Parla con l'addon (main.py) con le proprietà della finestra principale:
   chiudere il lettore (misurato sulla Xiaomi: 23 s, 0,2 s con lo stream già fermo nel motore), e il suo avviso di
   fine visione arriva solo dopo. Uno per stream: cambiando canale si ferma il vecchio, non il nuovo;
 - zawardoace.vivo: l'addon ci scrive l'ora mentre aspetta che lo stream parta (il motore non si spegne intanto);
+- zawardoace.aperto: lo stream appena passato a Kodi (JSON: quando, indirizzo, nome, stato). Se Kodi non lo fa
+  partire (nessun onAVStarted: a volte torna alla lista senza dire niente) lo si dice e si scrive nel log com'era il
+  motore in quel momento;
 - zawardoace.aggiorna: l'addon chiede di controllare subito se c'è un motore più nuovo.
+
+Audio: per i canali l'addon mette Kodi in stereo senza passthrough (resources/lib/audio.py), salvando prima le sue
+impostazioni; il servizio le rimette appena non si guarda più un nostro canale (e nessuno sta per partire), all'uscita
+da Kodi e, dopo un Kodi chiuso male, al suo avvio.
 
 Aggiornamenti del motore: un controllo al giorno (engine.CHECK_EVERY), solo a motore spento; quello nuovo si prova
 prima di usarlo. Alla prima partenza toglie anche i resti del test fatto a mano (outpace-probe).
 """
 
+import json
 import os
 import shutil
 import threading
@@ -28,7 +36,7 @@ import xbmcaddon
 import xbmcgui
 import xbmcvfs
 
-from resources.lib import ace, engine
+from resources.lib import ace, audio, engine
 
 ADDON_ID = "plugin.video.zawardo-acestream"
 TITLE = "Zawardo AceStream"
@@ -37,6 +45,8 @@ DEFAULT_PORT = 6888  # non la 6878 dell'app ufficiale Ace Stream, che può esser
 DEFAULT_WAIT = 30
 _UPDATE_RETRY = 3600  # dopo un controllo degli aggiornamenti non riuscito (niente rete): fra un'ora
 _FIRST_UPDATE = 120  # il primo controllo: un po' dopo l'avvio di Kodi (la rete può non essere pronta)
+_OPEN_TIMEOUT = 45  # secondi: uno stream passato a Kodi che non è partito entro tanto non partirà
+_AUDIO_RETRY = 60  # secondi: impostazioni audio non rimesse (Kodi non risponde), si riprova fra tanto
 
 
 def log(text, level=xbmc.LOGINFO):
@@ -55,6 +65,9 @@ class Player(xbmc.Player):
         super().__init__()
         self.service = service
 
+    def onAVStarted(self):
+        self.service.started()
+
     def onPlayBackStopped(self):
         self.service.playback_ended()
 
@@ -66,8 +79,10 @@ class Player(xbmc.Player):
 
 
 class Service:
-    def __init__(self, eng, home=None, now=time.time):
+    def __init__(self, eng, home=None, now=time.time, sound=None):
         self.engine = eng
+        self.sound = sound  # audio.Audio: le impostazioni audio di Kodi da rimettere dopo i canali
+        self.sound_retry = 0.0
         self.home = home or xbmcgui.Window(10000)
         self.now = now
         self.last_use = 0.0  # ultima richiesta o visione
@@ -91,6 +106,9 @@ class Service:
     def wait(self):
         return max(5, _setting_int("attesa", DEFAULT_WAIT))
 
+    def peers(self):
+        return min(32, max(1, _setting_int("peer", engine.DEFAULT_PEERS)))
+
     # ---- richieste ----
 
     def poll(self):
@@ -107,10 +125,15 @@ class Service:
             self.last_use = max(self.last_use, float(self.home.getProperty(P + "vivo") or 0))
         except ValueError:
             pass
+        opened = self._opened()
+        if opened and self.now() - opened.get("t", 0) > _OPEN_TIMEOUT and not self._playing():
+            self._not_started(opened)
         playing = self._playing() if self.engine.running() else ""
         if self.watched and playing != self.watched:  # Kodi ha smesso di riprodurlo (stop, o un altro canale)
             self._stop_stream(self.watched)
         self.watched = playing
+        if not playing and not self._opened():
+            self._restore_audio()
         if self.engine.running() and not self._busy():
             if playing:
                 self.last_use = self.now()
@@ -120,6 +143,17 @@ class Service:
                 self._set("")
         elif not self.engine.running() and not self._busy() and self.now() >= self.next_update:
             self._run(self._update, False)
+
+    def _restore_audio(self):
+        """Le impostazioni audio di Kodi com'erano prima dei canali: subito se un nostro canale non si guarda più,
+        o all'avvio se Kodi si era chiuso male mentre se ne guardava uno."""
+        if self.sound is None or self.now() < self.sound_retry:
+            return
+        try:
+            self.sound.restore()
+        except (audio.AudioError, OSError, KeyError, TypeError, ValueError) as e:
+            log(f"impostazioni audio di Kodi non rimesse, riprovo fra un minuto: {e}", xbmc.LOGWARNING)
+            self.sound_retry = self.now() + _AUDIO_RETRY
 
     def _busy(self):
         return self.worker is not None and self.worker.is_alive()
@@ -155,6 +189,7 @@ class Service:
                     self._set("lavoro", "Scarico il motore Outpace…")
                     self.engine.update(port, force=True, progress=self._download_progress)
                 self._set("lavoro", "Avvio il motore…")
+                self.engine.peers = self.peers()
                 self.engine.start(port)
         except engine.EngineError as e:
             log(f"motore non avviato: {e}", xbmc.LOGWARNING)
@@ -187,18 +222,49 @@ class Service:
             text = f"Motore aggiornato alla versione {version}" if version else f"Motore già aggiornato ({current})"
             xbmcgui.Dialog().notification(TITLE, text)
 
+    def _opened(self):
+        try:
+            return json.loads(self.home.getProperty(P + "aperto") or "null")
+        except ValueError:
+            return None
+
+    def started(self):
+        """Kodi ha fatto partire il video: lo stream passato non va più controllato."""
+        self.home.clearProperty(P + "aperto")
+
+    def _not_started(self, opened):
+        """Lo stream passato a Kodi non è partito: lo si dice, e si scrive nel log com'era il motore."""
+        self.home.clearProperty(P + "aperto")
+        name = opened.get("nome") or "Lo stream"
+        xbmcgui.Dialog().notification(TITLE, f"{name}: Kodi non l'ha fatto partire, riprova",
+                                      xbmcgui.NOTIFICATION_ERROR, 8000)
+
+        def report(stat_url=opened.get("stat", ""), url=opened.get("url", "")):
+            try:
+                state = ace.stat(stat_url) if stat_url else {}
+            except ace.AceError as e:
+                state = {"errore": str(e)}
+            log(f"{name}: passato a Kodi ma non partito ({url}); motore: {state}", xbmc.LOGWARNING)
+
+        threading.Thread(target=report, daemon=True).start()
+
     def playback_ended(self):
         """Avviso di fine visione (anche non nostra; arriva quando Kodi ha già chiuso il lettore): se il giro del
         servizio non l'ha già fatto, lo stream si ferma nel motore; il motore dopo l'attesa."""
         if self.watched:
             self._stop_stream(self.watched)
             self.watched = ""
+        opened = self._opened()
+        if opened:  # finita prima di partire
+            self._not_started(opened)
         self.last_use = self.now()
 
     def shutdown(self):
         if self.worker is not None:
             self.worker.join(20)
         self.engine.stop()
+        self.sound_retry = 0.0
+        self._restore_audio()  # se non riesce (Kodi che si chiude), resta audio.json: al prossimo avvio
         for key in ("stato", "porta", "messaggio", "risposta"):
             self.home.clearProperty(P + key)
 
@@ -221,7 +287,7 @@ def main():
         return
     remove_probe(root)
     eng = engine.Engine(root, os.path.join(profile, "motore.log"), log=log)
-    service = Service(eng)
+    service = Service(eng, sound=audio.Audio(os.path.join(profile, "audio.json"), log=log))
     service.player = Player(service)
     service._set("")
     monitor = xbmc.Monitor()

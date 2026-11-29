@@ -290,6 +290,20 @@ def test_porte_del_motore(tmp_path):
     assert env["OUTPACE_RTMP_BIND"] == "127.0.0.1:0"
 
 
+def test_peer_e_log_precedente(tmp_path):
+    lab = Lab(tmp_path)
+    lab.engine.update(6888)
+    open(lab.engine.log_path, "wb").write(b"visione di prima\n")
+    lab.engine.peers = 10
+    lab.engine.start(6888)
+    env = lab.procs[-1].kwargs["env"]
+    assert env["OUTPACE_MAX_ACTIVE_UPSTREAMS"] == "10" and env["OUTPACE_MAX_PARALLEL_CONNECT"] == "30"
+    assert env["OUTPACE_STALE_UPSTREAM_TIMEOUT_MS"] == "6000"  # cambia peer dopo 6 s senza dati, non 12
+    old = os.path.join(os.path.dirname(lab.engine.log_path), "motore.old.log")
+    assert open(old, "rb").read() == b"visione di prima\n"  # il log della volta prima resta
+    assert engine.Engine("x", "y", system="linux").peers == 8  # di serie 8 (Outpace da solo ne usa 4)
+
+
 def test_avvio_e_arresto(tmp_path):
     lab = Lab(tmp_path, abi="arm64")
     lab.engine.update(6888)

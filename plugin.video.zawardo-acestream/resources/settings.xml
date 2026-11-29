@@ -53,6 +53,16 @@
                     </constraints>
                     <control type="spinner" format="integer"/>
                 </setting>
+                <setting id="peer" type="integer" label="30008" help="30009">
+                    <level>0</level>
+                    <default>8</default>
+                    <constraints>
+                        <minimum>2</minimum>
+                        <step>1</step>
+                        <maximum>16</maximum>
+                    </constraints>
+                    <control type="spinner" format="integer"/>
+                </setting>
                 <setting id="aggiorna" type="action" label="30004">
                     <level>0</level>
                     <data>RunPlugin(plugin://plugin.video.zawardo-acestream/?azione=motore)</data>

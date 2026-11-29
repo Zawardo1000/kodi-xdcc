@@ -71,3 +71,11 @@ msgstr "Chiave del bot"
 msgctxt "#30016"
 msgid "Server address"
 msgstr "Indirizzo del server"
+
+msgctxt "#30008"
+msgid "Peers to download from at once"
+msgstr "Peer da cui scaricare insieme"
+
+msgctxt "#30009"
+msgid "More peers: fewer stalls when one stops sending (the engine's default is 4). Applies the next time the engine starts."
+msgstr "Più peer: meno blocchi quando uno smette di mandare (di serie il motore ne usa 4). Vale dal prossimo avvio del motore."

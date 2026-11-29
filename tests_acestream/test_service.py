@@ -1,14 +1,17 @@
 """Il servizio: accende il motore quando l'addon lo chiede (scaricandolo la prima volta), risponde con la porta o
 l'errore, lo spegne quando nessuno guarda più, ferma lo stream a fine visione, controlla gli aggiornamenti."""
+import json
+
 import pytest
 
 import fake_kodi
 import service
-from resources.lib import engine
+from resources.lib import audio, engine
 
 
 class FakeEngine:
     def __init__(self, installed=True, fail=None):
+        self.peers = 8
         self.version = "1.4.0" if installed else None
         self.fail, self.port, self.on, self.calls = fail, None, False, []
 
@@ -97,6 +100,32 @@ def test_porta_occupata(svc):
     assert w["stato"] == "pronto" and int(w["porta"]) > taken and svc.engine.calls == [("start", int(w["porta"]))]
 
 
+def test_peer_dalle_impostazioni(svc):
+    fake_kodi.settings["peer"] = "12"
+    ask(svc)
+    assert svc.engine.peers == 12
+
+
+def test_stream_che_kodi_non_fa_partire(svc, monkeypatch):
+    """Passato a Kodi ma mai partito (nessun onAVStarted): avviso e log con lo stato del motore; partito: niente."""
+    import json
+    notes, stats = [], []
+    monkeypatch.setattr(fake_kodi.Dialog, "notification", lambda self, h, text, *a: notes.append(text))
+    monkeypatch.setattr(service.ace, "stat", lambda url: stats.append(url) or {"peers": 3})
+    opened = json.dumps({"t": svc.clock.t, "url": "http://127.0.0.1:6888/ace/r/x", "nome": "Canale", "stat": "s"})
+    fake_kodi.window["zawardoace.aperto"] = opened
+    svc.started()  # partito: niente avviso
+    svc.playback_ended()
+    assert notes == [] and "zawardoace.aperto" not in fake_kodi.window
+    fake_kodi.window["zawardoace.aperto"] = opened
+    svc.playback_ended()  # finito prima di partire (Kodi torna alla lista)
+    assert notes == ["Canale: Kodi non l'ha fatto partire, riprova"]
+    fake_kodi.window["zawardoace.aperto"] = opened
+    svc.clock.t += service._OPEN_TIMEOUT + 1
+    step(svc)  # nessun avviso di fine da Kodi, ma non è partito entro il tempo
+    assert len(notes) == 2 and "zawardoace.aperto" not in fake_kodi.window
+
+
 def test_prima_volta_si_scarica(svc):
     svc.engine = FakeEngine(installed=False)
     w = ask(svc)
@@ -177,6 +206,79 @@ def test_cambio_canale(svc, watching):
 def test_video_non_nostri(svc, watching):
     play(svc, "/storage/emulated/0/film.mkv", 60)  # un altro video: il motore non serve
     assert not svc.engine.on and watching == []
+
+
+STEREO = {"audiooutput.passthrough": False, "audiooutput.channels": 1}
+KODI = {"audiooutput.passthrough": True, "audiooutput.channels": 8}  # quelle di Kodi (fake_kodi.reset)
+
+
+def pass_to_kodi(svc, path):
+    """Quello che fa l'addon passando un canale a Kodi: «aperto», poi lo stereo."""
+    fake_kodi.window["zawardoace.aperto"] = json.dumps({"t": svc.clock.t, "url": path, "nome": "Canale"})
+    svc.sound.stereo()
+
+
+@pytest.fixture
+def sound(svc, tmp_path):
+    svc.sound = audio.Audio(str(tmp_path / "audio.json"))
+    return svc.sound
+
+
+def test_audio_rimesso_a_fine_canale(svc, watching, sound):
+    pass_to_kodi(svc, A)
+    play(svc, "")  # Kodi lo sta aprendo: niente da rimettere
+    assert fake_kodi.kodi_settings == STEREO
+    svc.started()  # onAVStarted
+    play(svc, A, 60)
+    assert fake_kodi.kodi_settings == STEREO
+    play(svc, "")  # stop: subito com'era, prima che parta altro
+    assert fake_kodi.kodi_settings == KODI and sound.saved() is None
+
+
+def test_audio_cambiando_canale(svc, watching, sound):
+    pass_to_kodi(svc, A)
+    svc.started()
+    play(svc, A)
+    pass_to_kodi(svc, B)  # un altro canale dalla lista mentre A va
+    play(svc, "")  # Kodi apre B nello stesso lettore (senza avviso di fine per A: VideoPlayer::OpenFile)
+    assert fake_kodi.kodi_settings == STEREO
+    svc.started()
+    play(svc, B)
+    assert fake_kodi.kodi_settings == STEREO and sound.saved() == KODI  # quelle di prima del primo canale
+    play(svc, "/storage/emulated/0/film.mkv")  # poi un film: col suo audio di sempre
+    assert fake_kodi.kodi_settings == KODI
+
+
+def test_audio_dopo_un_crash_di_kodi(tmp_path):
+    fake_kodi.reset()
+    path = str(tmp_path / "audio.json")
+    audio.Audio(path).stereo()  # si guardava un canale e Kodi si è chiuso male: impostazioni rimaste in stereo
+    assert fake_kodi.kodi_settings == STEREO
+    s = service.Service(FakeEngine(), home=fake_kodi.Window(10000), now=Clock(), sound=audio.Audio(path))
+    step(s)  # il primo giro del servizio al nuovo avvio di Kodi
+    assert fake_kodi.kodi_settings == KODI and audio.Audio(path).saved() is None
+
+
+def test_audio_all_uscita_da_kodi(svc, watching, sound):
+    pass_to_kodi(svc, A)
+    svc.started()
+    play(svc, A)
+    svc.shutdown()  # Kodi si chiude mentre si guarda
+    assert fake_kodi.kodi_settings == KODI
+
+
+def test_audio_kodi_non_risponde(svc, watching, sound):
+    pass_to_kodi(svc, A)
+    svc.started()
+    play(svc, A)
+    fake_kodi.jsonrpc["down"] = True
+    play(svc, "")
+    assert sound.saved() == KODI  # non rimesse: il file resta
+    fake_kodi.jsonrpc["down"] = False
+    play(svc, "", 30)
+    assert fake_kodi.kodi_settings == STEREO  # non si riprova a ogni giro...
+    play(svc, "", 31)
+    assert fake_kodi.kodi_settings == KODI  # ...ma dopo un minuto
 
 
 def test_attesa_dalle_impostazioni(svc):

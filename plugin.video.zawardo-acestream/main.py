@@ -38,7 +38,7 @@ import xbmcgui
 import xbmcplugin
 import xbmcvfs
 
-from resources.lib import ace, engine, links
+from resources.lib import ace, audio, engine, links
 from resources.lib.remote import DEFAULT_SERVER, Remote, RemoteError
 from resources.lib.store import Store
 
@@ -176,7 +176,15 @@ def watch(content_id, name=""):
         return
     name = name or store().name_of(content_id) or stream["title"] or links.default_name(content_id)
     store().add_history(content_id, name)
-    xbmcgui.Window(10000).setProperty(P + "cmd:" + stream["playback_url"], stream["command_url"])  # per il servizio
+    home = xbmcgui.Window(10000)
+    home.setProperty(P + "cmd:" + stream["playback_url"], stream["command_url"])  # per il servizio
+    home.setProperty(P + "aperto", json.dumps({"t": time.time(), "url": stream["playback_url"], "nome": name,
+                                               "stat": stream["stat_url"]}))
+    try:  # stereo senza passthrough (resources/lib/audio.py); dopo «aperto», se no il servizio lo rimetterebbe subito
+        audio.Audio(profile_path("audio.json"), log=log).stereo()
+    except (audio.AudioError, OSError, KeyError, TypeError, ValueError) as e:
+        log(f"audio dei canali non impostato: {e}")
+    log(f"passo a Kodi {name} ({content_id})")
     item = xbmcgui.ListItem(name, path=stream["playback_url"])
     item.setMimeType("video/mp2t")  # l'indirizzo non ha estensione: se no Kodi lo prende per audio
     item.setContentLookup(False)

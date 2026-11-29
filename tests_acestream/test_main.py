@@ -43,7 +43,21 @@ def test_guarda(addon, engine_on):
     updates = [c[2] for c in fake_kodi.calls if c[0] == "update"]
     assert any("Cerco i peer" in u for u in updates) and any("Peer: 3" in u for u in updates)
     assert fake_kodi.window["zawardoace.cmd:" + STREAM["playback_url"]] == STREAM["command_url"]  # per il servizio
+    import json
+    opened = json.loads(fake_kodi.window["zawardoace.aperto"])  # il servizio controlla che Kodi lo faccia partire
+    assert opened["url"] == STREAM["playback_url"] and opened["nome"] == "Canale dal motore"
     assert [(e["id"], e["nome"]) for e in addon.store().history()] == [(ID1, "Canale dal motore")]
+    # audio stereo senza passthrough, con quello di Kodi salvato per il servizio
+    assert fake_kodi.kodi_settings == {"audiooutput.passthrough": False, "audiooutput.channels": 1}
+    assert json.load(open(addon.profile_path("audio.json"))) == {"audiooutput.passthrough": True,
+                                                                 "audiooutput.channels": 8}
+
+
+def test_guarda_anche_se_kodi_non_cambia_l_audio(addon, engine_on):
+    fake_kodi.jsonrpc["down"] = True
+    engine_on["stats"].append(st("dl", 5, 3 * 1024 * 1024))
+    addon.router(f"?azione=guarda&id={ID1}")
+    assert resolved()[0]  # il canale parte lo stesso, col suo audio di sempre
 
 
 def test_guarda_col_nome_dei_preferiti(addon, engine_on):

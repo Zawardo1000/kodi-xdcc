@@ -71,3 +71,11 @@ msgstr ""
 msgctxt "#30016"
 msgid "Server address"
 msgstr ""
+
+msgctxt "#30008"
+msgid "Peers to download from at once"
+msgstr ""
+
+msgctxt "#30009"
+msgid "More peers: fewer stalls when one stops sending (the engine's default is 4). Applies the next time the engine starts."
+msgstr ""
