@@ -101,9 +101,12 @@ def test_porta_occupata(svc):
 
 
 def test_peer_dalle_impostazioni(svc):
-    fake_kodi.settings["peer"] = "12"
     ask(svc)
-    assert svc.engine.peers == 12
+    assert svc.engine.peers == 16  # di serie
+    svc.engine.stop()
+    fake_kodi.settings["peer"] = "32"
+    ask(svc, "r2")
+    assert svc.engine.peers == 32
 
 
 def test_stream_che_kodi_non_fa_partire(svc, monkeypatch):

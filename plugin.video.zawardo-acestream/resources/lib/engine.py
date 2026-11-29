@@ -54,8 +54,9 @@ _TRIPLES = {
 _LINKERS = {"arm64": "/system/bin/linker64", "x86_64": "/system/bin/linker64", "armv7": "/system/bin/linker"}
 _HEALTH_TIMEOUT = 15  # secondi perché il motore appena avviato risponda (di solito meno di uno)
 PEER_PORT = 8631  # P2P: non la 8621 del motore ufficiale Ace Stream
-DEFAULT_PEERS = 8  # peer da cui un canale scarica insieme (di serie Outpace ne usa 4: sulla Xiaomi, non raggiungibile
-# da fuori, 2-4 peer attivi e blocchi di 12 s quando smettevano di consegnare)
+DEFAULT_PEERS = 16  # peer da cui un canale scarica insieme (di serie Outpace ne usa 4: sulla Xiaomi, non raggiungibile
+# da fuori, 2-4 peer attivi e blocchi di 12 s quando smettevano di consegnare; con 8, su DAZN1, i peer avevano i pezzi
+# ma ce li mandavano più piano della diretta, 0,59 pezzi/s contro 0,74: ognuno serve molti spettatori)
 STALE_TIMEOUT_MS = 6000  # senza dati nuovi per tanto il motore lascia i suoi peer e ne cerca altri (di serie 12 s:
 # sulla Xiaomi, con 8 peer rimasti tutti su un ramo in ritardo, 12 s fermo + 4 per ricollegarsi = video bloccato)
 _PORT_TRIES = 20

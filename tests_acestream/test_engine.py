@@ -301,7 +301,7 @@ def test_peer_e_log_precedente(tmp_path):
     assert env["OUTPACE_STALE_UPSTREAM_TIMEOUT_MS"] == "6000"  # cambia peer dopo 6 s senza dati, non 12
     old = os.path.join(os.path.dirname(lab.engine.log_path), "motore.old.log")
     assert open(old, "rb").read() == b"visione di prima\n"  # il log della volta prima resta
-    assert engine.Engine("x", "y", system="linux").peers == 8  # di serie 8 (Outpace da solo ne usa 4)
+    assert engine.Engine("x", "y", system="linux").peers == 16  # di serie 16 (Outpace da solo ne usa 4)
 
 
 def test_avvio_e_arresto(tmp_path):
