@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<addon id="plugin.video.zawardo-acestream" name="Zawardo AceStream" version="0.1.0" provider-name="zawardo">
+<addon id="plugin.video.zawardo-acestream" name="Zawardo AceStream" version="0.1.1" provider-name="zawardo">
     <requires>
         <import addon="xbmc.python" version="3.0.1"/>
         <import addon="script.module.certifi" optional="true"/>
@@ -15,7 +15,8 @@
         <description lang="en_GB">Favourites, history and import of Ace Stream links from a page, an M3U list or text. The engine is Outpace (open source, AGPL-3.0): the add-on downloads it from GitHub with checksum verification, keeps it up to date, runs it only while watching and stops it right after. Android only.</description>
         <platform>android</platform>
         <license>Uso privato</license>
-        <news>0.1.0: prima versione: motore Outpace dentro Kodi (si scarica, si aggiorna e si spegne da solo), preferiti, cronologia, importazione dei link.</news>
+        <news>0.1.1: nessun cambiamento per chi lo usa (file delle traduzioni sistemati).
+0.1.0: prima versione: motore Outpace dentro Kodi (si scarica, si aggiorna e si spegne da solo), preferiti, cronologia, importazione dei link.</news>
         <assets>
             <icon>resources/icon.png</icon>
         </assets>
