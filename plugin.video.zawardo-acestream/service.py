@@ -19,6 +19,8 @@ Parla con l'addon (main.py) con le proprietà della finestra principale:
   partire (nessun onAVStarted: a volte torna alla lista senza dire niente) lo si dice e si scrive nel log com'era il
   motore in quel momento;
 - zawardoace.aggiorna: l'addon chiede di controllare subito se c'è un motore più nuovo.
+- zawardoace.motore_file: l'addon chiede di installare una versione di prova da un file (JSON: file, versione;
+  engine.install_file); a motore spento, o appena nessuno guarda.
 
 Canale chiuso da solo: se Kodi resta 20 s senza dati prova a riattaccarsi riprendendo dal punto in cui era, il
 motore non può (una diretta non si riavvolge) e Kodi chiude lo stream come finito (onPlayBackEnded/onPlayBackError,
@@ -139,6 +141,13 @@ class Service:
         if self.home.getProperty(P + "aggiorna") and not self._busy():
             self.home.clearProperty(P + "aggiorna")
             self._run(self._update, True)
+        test = self.home.getProperty(P + "motore_file")
+        if test and not self._busy() and not self._playing():
+            self.home.clearProperty(P + "motore_file")
+            if self.engine.running():
+                self.engine.stop()
+                self._set("")
+            self._run(self._install_file, test)
         try:
             self.last_use = max(self.last_use, float(self.home.getProperty(P + "vivo") or 0))
         except ValueError:
@@ -276,6 +285,22 @@ class Service:
             current = self.engine.current() or "?"
             text = f"Motore aggiornato alla versione {version}" if version else f"Motore già aggiornato ({current})"
             xbmcgui.Dialog().notification(TITLE, text)
+
+    def _install_file(self, request):
+        try:
+            data = json.loads(request)
+            version = self.engine.install_file(str(data.get("versione") or ""), str(data.get("file") or ""),
+                                               self.port())
+        except (ValueError, AttributeError) as e:
+            version, problem = None, f"richiesta non valida: {e}"
+        except engine.EngineError as e:
+            version, problem = None, str(e)
+        if version:
+            log(f"motore di prova {version} in uso")
+            xbmcgui.Dialog().notification(TITLE, f"Motore {version} in uso")
+        else:
+            log(f"motore di prova non installato: {problem}", xbmc.LOGWARNING)
+            xbmcgui.Dialog().notification(TITLE, problem, xbmcgui.NOTIFICATION_ERROR, 8000)
 
     def _opened(self):
         try:

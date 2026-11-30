@@ -406,3 +406,10 @@ def test_live_soccer_col_dns_di_quad9(addon, livetv_site, monkeypatch):
     addon.router("?azione=livetv_aggiorna")
     addon.router("?azione=livetv")
     assert opened == ["quad9", "quad9"]
+
+
+def test_motore_di_prova_dal_comando_nascosto(addon):
+    addon.router("?azione=motore_file&file=%2Fsdcard%2Foutpace&versione=1.4.0-main")
+    import json
+    assert json.loads(fake_kodi.window["zawardoace.motore_file"]) == {"file": "/sdcard/outpace",
+                                                                     "versione": "1.4.0-main"}

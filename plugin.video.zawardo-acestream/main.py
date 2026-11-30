@@ -26,7 +26,10 @@ Percorsi (plugin://plugin.video.zawardo-acestream/?azione=...):
 - apri                           scrivere un ID o un link (solo per prove)
 - pref_aggiungi / pref_rinomina / pref_sposta&dove=su|giu|cima / pref_togli / cron_togli / cron_svuota
                                  dal menu tenendo premuto OK
-- motore                         controlla subito se c'è un motore più nuovo
+- motore                         controlla subito se c'è un motore più nuovo (rimette la release al posto di una
+                                 versione di prova)
+- motore_file&file=...&versione=...
+                                 nascosta: installa una versione di prova da un file (es. 1.4.0-main), dal servizio
 - impostazioni
 """
 
@@ -598,6 +601,12 @@ def router(paramstring):
     elif act == "motore":
         xbmcgui.Window(10000).setProperty(P + "aggiorna", str(time.time()))
         xbmcgui.Dialog().notification(TITLE, "Controllo se c'è un motore più nuovo…")
+    elif act == "motore_file":
+        xbmcgui.Window(10000).setProperty(P + "motore_file", json.dumps(
+            {"file": params.get("file", ""), "versione": params.get("versione", "")}))
+        xbmcgui.Dialog().notification(TITLE, "Installo il motore di prova…")
+        if HANDLE >= 0:
+            end([], content="files")
     elif act == "impostazioni":
         ADDON.openSettings()
     elif act == "pref_aggiungi":

@@ -258,6 +258,43 @@ def test_versione_nuova_che_non_parte(tmp_path):
     assert lab.engine.current() == "1.4.0" and os.listdir(lab.engine.engines) == ["1.4.0"]
 
 
+def test_versione_di_prova(tmp_path):
+    lab = Lab(tmp_path)
+    lab.engine.update(6888)  # la release 1.4.0
+    built = tmp_path / "outpace"
+    built.write_bytes(ELF)
+    assert lab.engine.install_file("1.4.0-main", str(built), 6888) == "1.4.0-main"
+    assert lab.engine.current() == "1.4.0-main" and os.listdir(lab.engine.engines) == ["1.4.0-main"]
+    assert open(lab.engine.binary("1.4.0-main"), "rb").read() == ELF
+    assert lab.procs[-1].kwargs["env"]["OUTPACE_BIND"] == "127.0.0.1:6889"  # provata sulla porta di prova
+    lab.clock[0] += engine.CHECK_EVERY + 1
+    assert lab.engine.update(6888) is None and lab.engine.current() == "1.4.0-main"  # il controllo giornaliero la tiene
+    assert lab.engine.update(6888, force=True) == "1.4.0"  # «Aggiorna il motore»: torna la release
+    assert lab.engine.current() == "1.4.0"
+    lab.engine.install_file("1.4.0-main", str(built), 6888)
+    lab.net.publish("1.5.0")
+    lab.clock[0] += engine.CHECK_EVERY + 1
+    assert lab.engine.update(6888) == "1.5.0" and os.listdir(lab.engine.engines) == ["1.5.0"]  # la release nuova
+
+
+def test_versione_di_prova_sbagliata(tmp_path):
+    lab = Lab(tmp_path)
+    lab.engine.update(6888)
+    good, page = tmp_path / "outpace", tmp_path / "pagina.html"
+    good.write_bytes(ELF)
+    page.write_bytes(b"<html>")
+    with pytest.raises(EngineError, match="non valida"):
+        lab.engine.install_file("main", str(good), 6888)
+    with pytest.raises(EngineError, match="non è un motore"):
+        lab.engine.install_file("1.4.0-main", str(page), 6888)
+    with pytest.raises(EngineError, match="non letto"):
+        lab.engine.install_file("1.4.0-main", str(tmp_path / "manca"), 6888)
+    lab.alive = False  # compilato male: esce subito
+    with pytest.raises(EngineError, match="non parte"):
+        lab.engine.install_file("1.4.0-main", str(good), 6888)
+    assert lab.engine.current() == "1.4.0" and os.listdir(lab.engine.engines) == ["1.4.0"]  # resta la release
+
+
 def test_mai_col_motore_acceso(tmp_path):
     lab = Lab(tmp_path)
     lab.engine.update(6888)

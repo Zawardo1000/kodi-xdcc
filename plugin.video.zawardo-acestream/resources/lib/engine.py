@@ -13,6 +13,9 @@ senza app esterne: su Android, Linux (anche LibreELEC/CoreELEC) e Windows.
   pubblicata (accanto al file, o in SHA256SUMS). Ogni versione in engines/<versione>/; quella in uso è in
   stato.json. Una versione nuova si prova (deve rispondere a /healthz) prima di diventare quella in uso; poi le altre
   si cancellano. Se non va, resta la vecchia.
+- Versione di prova (install_file): un motore compilato a mano, per provare correzioni non ancora in una release. Si
+  chiama «<release>-<nome>» (es. 1.4.0-main): il controllo giornaliero la tiene finché non esce una release più nuova
+  dei suoi primi tre numeri, «Aggiorna il motore» (force) rimette la release.
 - Processo: lo avvia e lo ferma il servizio (service.py), che ne aspetta la fine (niente processi zombi). Il numero
   del processo resta in stato.json: uno rimasto da una sessione di Kodi finita male si ferma al prossimo avvio.
 - Rete: l'API solo su 127.0.0.1 (non ha autenticazione), cartelle dati e cache sue. Le porte le sceglie l'addon:
@@ -60,6 +63,7 @@ DEFAULT_PEERS = 16  # peer da cui un canale scarica insieme (di serie Outpace ne
 _PORT_TRIES = 20
 _TEST_PORT_OFFSET = 1  # la prova di una versione nuova: sulla porta dopo quella del motore
 _MAX_BINARY = 64 * 1024 * 1024
+_TEST_VERSION = re.compile(r"^\d+\.\d+\.\d+-[0-9A-Za-z][0-9A-Za-z._-]{0,30}$")  # 1.4.0-main
 _CHUNK = 64 * 1024
 _NO_WINDOW = 0x08000000  # CREATE_NO_WINDOW: su Windows il motore senza finestra della console
 _NEW_GROUP = 0x00000200  # CREATE_NEW_PROCESS_GROUP
@@ -293,7 +297,10 @@ class Engine:
             raise EngineError(f"motore {version} non scaricato: {e}") from None
         if not want or hashlib.sha256(data).hexdigest() != want:
             raise EngineError(f"motore {version}: l'impronta non corrisponde, scaricamento scartato")
-        binary = extract_binary(data, self.windows)
+        self._place(version, extract_binary(data, self.windows))
+
+    def _place(self, version, binary):
+        """Il motore in engines/<versione> (non lo rende quello in uso)."""
         tmp = os.path.join(self.engines, version + ".nuovo")
         shutil.rmtree(tmp, ignore_errors=True)
         os.makedirs(tmp)
@@ -316,10 +323,37 @@ class Engine:
             return None
         version, url, sha_url, name = self.latest()
         self._save_state(controllato=int(self.now()))
-        if current and version_tuple(version) <= version_tuple(current):
-            return None
+        if current and version_tuple(version) <= version_tuple(current) and not (force and current != version):
+            return None  # (con force, una versione di prova torna la release)
         self.log(f"motore {version} disponibile (in uso: {current or 'nessuno'}): lo scarico")
         self.install(version, url, sha_url, name, progress)
+        self._adopt(version, port)
+        return version
+
+    def install_file(self, version, path, port):
+        """Una versione di prova da un file (il motore, o l'archivio come quelli delle release): provata e resa quella
+        in uso come una release nuova. Mai col motore acceso. -> la versione. EngineError se non va (resta quella di
+        prima)."""
+        if not _TEST_VERSION.match(version or ""):
+            raise EngineError(f"versione di prova non valida: «{version}» (es. 1.4.0-main)")
+        if self.running():
+            raise EngineError("il motore è acceso: si installa a motore spento")
+        try:
+            with open(path, "rb") as f:
+                data = f.read(_MAX_BINARY + 1)
+        except OSError as e:
+            raise EngineError(f"file del motore non letto: {e}") from None
+        if path.endswith((".tar.gz", ".tgz", ".zip")):
+            data = extract_binary(data, self.windows)
+        if len(data) > _MAX_BINARY or not data.startswith(b"MZ" if self.windows else b"\x7fELF"):
+            raise EngineError("il file non è un motore per questo sistema")
+        self.log(f"motore di prova {version} da {path}")
+        self._place(version, data)
+        self._adopt(version, port)
+        return version
+
+    def _adopt(self, version, port):
+        """Prova la versione (sulla porta di prova) e la rende quella in uso; le altre si cancellano."""
         try:
             self.start(free_port(port + _TEST_PORT_OFFSET), version)
         except EngineError:
@@ -332,7 +366,6 @@ class Engine:
             if entry != version:
                 shutil.rmtree(os.path.join(self.engines, entry), ignore_errors=True)
         self.log(f"motore {version} in uso")
-        return version
 
     # ---- processo ----
 

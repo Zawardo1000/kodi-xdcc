@@ -64,7 +64,7 @@
         </assets>
     </extension>
 </addon>
-<addon id="plugin.video.zawardo-acestream" name="Zawardo AceStream" version="0.5.5" provider-name="zawardo">
+<addon id="plugin.video.zawardo-acestream" name="Zawardo AceStream" version="0.5.6" provider-name="zawardo">
     <requires>
         <import addon="xbmc.python" version="3.0.1"/>
         <import addon="script.module.certifi" optional="true"/>
@@ -80,7 +80,8 @@
         <description lang="en_GB">Favourites, history and import of Ace Stream links from a page, an M3U list or text. The engine is Outpace (open source, AGPL-3.0): the add-on downloads it from GitHub with checksum verification, keeps it up to date, runs it only while watching and stops it right after. Android, Linux and Windows.</description>
         <platform>android linux windows</platform>
         <license>Uso privato</license>
-        <news>0.5.5: il motore non si spegne più mentre Kodi sta ancora aprendo un canale (se ci metteva più di 30 secondi, il canale non partiva).
+        <news>0.5.6: si può provare un motore compilato a mano prima che esca in una release; «Aggiorna il motore» rimette quello ufficiale.
+0.5.5: il motore non si spegne più mentre Kodi sta ancora aprendo un canale (se ci metteva più di 30 secondi, il canale non partiva).
 0.5.4: Live soccer chiede l'indirizzo di LiveTV al DNS cifrato di Quad9 (DNS-over-TLS) invece che a quello del provider, che può bloccarlo; si spegne nelle impostazioni.
 0.5.3: durante i canali si spegne solo il passthrough (i canali audio di Kodi restano quelli scelti); e torna acceso davvero: Kodi salva le impostazioni solo uscendo bene, e se lo chiude Android al riavvio lo riprendeva spento. Ora si riaccende a ogni avvio finché Kodi non l'ha salvato.
 0.5.2: un canale che Kodi chiude da solo (20 secondi senza dati) si riapre subito con la sua riserva, al massimo 3 volte in 10 minuti; il motore torna ad aspettare 12 secondi prima di cambiare tutti i peer (con 6 ricominciava di continuo da pochi peer).

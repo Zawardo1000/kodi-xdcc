@@ -45,6 +45,12 @@ class FakeEngine:
         self.calls.append(("stop",))
         self.on, self.port = False, None
 
+    def install_file(self, version, path, port):
+        self.calls.append(("install_file", version, path, port))
+        if self.fail == "file":
+            raise engine.EngineError("il file non è un motore per questo sistema")
+        return version
+
 
 class Clock:
     def __init__(self):
@@ -432,6 +438,27 @@ def test_riapre_dopo_aver_chiuso_la_diretta_vecchia(svc, watching):
     busy.alive = False
     step(svc)
     assert len(reopened()) == 1
+
+
+def test_motore_di_prova(svc):
+    ask(svc)  # acceso, nessuno guarda: si spegne e si installa
+    fake_kodi.window["zawardoace.motore_file"] = json.dumps({"file": "/sdcard/outpace", "versione": "1.4.0-main"})
+    step(svc)
+    assert svc.engine.calls[-2:] == [("stop",), ("install_file", "1.4.0-main", "/sdcard/outpace", 6888)]
+    assert ("notification", "Motore 1.4.0-main in uso") in fake_kodi.calls
+    svc.engine.fail = "file"
+    fake_kodi.window["zawardoace.motore_file"] = json.dumps({"file": "/sdcard/x", "versione": "1.4.0-main"})
+    step(svc)
+    assert ("notification", "il file non è un motore per questo sistema") in fake_kodi.calls
+
+
+def test_motore_di_prova_non_mentre_si_guarda(svc, watching):
+    play(svc, A)
+    fake_kodi.window["zawardoace.motore_file"] = json.dumps({"file": "/sdcard/outpace", "versione": "1.4.0-main"})
+    play(svc, A, 10)
+    assert "zawardoace.motore_file" in fake_kodi.window and svc.engine.on  # aspetta la fine della visione
+    play(svc, "")
+    assert svc.engine.calls[-1][0] == "install_file"
 
 
 def test_attesa_dalle_impostazioni(svc):
