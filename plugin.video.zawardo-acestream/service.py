@@ -146,6 +146,8 @@ class Service:
         opened = self._opened()
         if opened and self.now() - opened.get("t", 0) > _OPEN_TIMEOUT and not self._playing():
             self._not_started(opened)
+        elif opened:  # Kodi lo sta aprendo (il motore può trattenere i dati fino a 30 s per la riserva): il motore
+            self.last_use = self.now()  # resta acceso; prima lo spegneva dopo l'attesa (30/11, BT Sport sulla Xiaomi)
         current = self._current_file()
         if current:
             self.last_file = current

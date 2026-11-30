@@ -141,6 +141,22 @@ def test_errore_all_addon(svc):
     assert w["stato"] == "errore" and "non parte" in w["messaggio"] and w["risposta"] == "r1"
 
 
+def test_acceso_mentre_kodi_apre_lo_stream(svc):
+    ask(svc)
+    fake_kodi.window["zawardoace.aperto"] = json.dumps({"t": svc.clock.t, "url": "http://127.0.0.1:6888/ace/r/x",
+                                                       "nome": "BT Sport 1"})
+    for _ in range(4):  # 40 s senza «vivo»: Kodi lo sta ancora aprendo
+        svc.clock.t += 10
+        step(svc)
+    assert svc.engine.on
+    svc.clock.t += 10  # 50 s: non è partito, lo si dice...
+    step(svc)
+    assert "zawardoace.aperto" not in fake_kodi.window and svc.engine.on
+    svc.clock.t += 31  # ...e il motore si spegne dopo l'attesa
+    step(svc)
+    assert not svc.engine.on
+
+
 def test_si_spegne_quando_nessuno_guarda(svc):
     ask(svc)
     svc.clock.t += 20

@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<addon id="plugin.video.zawardo-acestream" name="Zawardo AceStream" version="0.5.4" provider-name="zawardo">
+<addon id="plugin.video.zawardo-acestream" name="Zawardo AceStream" version="0.5.5" provider-name="zawardo">
     <requires>
         <import addon="xbmc.python" version="3.0.1"/>
         <import addon="script.module.certifi" optional="true"/>
@@ -15,7 +15,8 @@
         <description lang="en_GB">Favourites, history and import of Ace Stream links from a page, an M3U list or text. The engine is Outpace (open source, AGPL-3.0): the add-on downloads it from GitHub with checksum verification, keeps it up to date, runs it only while watching and stops it right after. Android, Linux and Windows.</description>
         <platform>android linux windows</platform>
         <license>Uso privato</license>
-        <news>0.5.4: Live soccer chiede l'indirizzo di LiveTV al DNS cifrato di Quad9 (DNS-over-TLS) invece che a quello del provider, che può bloccarlo; si spegne nelle impostazioni.
+        <news>0.5.5: il motore non si spegne più mentre Kodi sta ancora aprendo un canale (se ci metteva più di 30 secondi, il canale non partiva).
+0.5.4: Live soccer chiede l'indirizzo di LiveTV al DNS cifrato di Quad9 (DNS-over-TLS) invece che a quello del provider, che può bloccarlo; si spegne nelle impostazioni.
 0.5.3: durante i canali si spegne solo il passthrough (i canali audio di Kodi restano quelli scelti); e torna acceso davvero: Kodi salva le impostazioni solo uscendo bene, e se lo chiude Android al riavvio lo riprendeva spento. Ora si riaccende a ogni avvio finché Kodi non l'ha salvato.
 0.5.2: un canale che Kodi chiude da solo (20 secondi senza dati) si riapre subito con la sua riserva, al massimo 3 volte in 10 minuti; il motore torna ad aspettare 12 secondi prima di cambiare tutti i peer (con 6 ricominciava di continuo da pochi peer).
 0.5.1: il motore scarica da 16 peer insieme invece di 8 (impostabile fino a 32): i peer avevano i pezzi ma li mandavano più piano della diretta (con 16, su DAZN1, scarica più in fretta della diretta).
