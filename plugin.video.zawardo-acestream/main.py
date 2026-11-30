@@ -12,8 +12,9 @@ Percorsi (plugin://plugin.video.zawardo-acestream/?azione=...):
 - (nessuna)                      menu principale
 - preferiti / cronologia         gli stream salvati e quelli guardati (i più recenti prima)
 - telegram / telegram_aggiorna   la lista condivisa da Telegram (e rileggerla subito)
-- livetv / livetv_aggiorna       Live soccer: le partite di oggi di sette competizioni da LiveTV (resources/lib/livetv.py;
-                                 la lista si rilegge al massimo ogni LIVETV_EVERY secondi, o con «Aggiorna»)
+- livetv / livetv_aggiorna       Live soccer: le partite di oggi di sette competizioni da LiveTV
+                                 (resources/lib/livetv.py; la lista si rilegge al massimo ogni LIVETV_EVERY secondi, o
+                                 con «Aggiorna»)
 - livetv_partita&pagina=...      i link Ace Stream di una partita; guardati senza un nome loro: nella cronologia va il
                                  nome che il canale ha già (preferiti o cronologia), se no quello del motore
 - aggiorna                       rilegge la lista che si sta guardando
@@ -29,6 +30,7 @@ Percorsi (plugin://plugin.video.zawardo-acestream/?azione=...):
 - impostazioni
 """
 
+import contextlib
 import json
 import os
 import random
@@ -43,7 +45,7 @@ import xbmcgui
 import xbmcplugin
 import xbmcvfs
 
-from resources.lib import ace, audio, engine, links, livetv
+from resources.lib import ace, audio, dns, engine, links, livetv
 from resources.lib.remote import DEFAULT_SERVER, Remote, RemoteError
 from resources.lib.store import Store
 
@@ -199,7 +201,7 @@ def watch(content_id, name=""):
     home.setProperty(P + "cid:" + stream["playback_url"], content_id)
     home.setProperty(P + "aperto", json.dumps({"t": time.time(), "url": stream["playback_url"], "nome": name,
                                                "stat": stream["stat_url"]}))
-    try:  # stereo senza passthrough (resources/lib/audio.py); dopo «aperto», se no il servizio lo rimetterebbe subito
+    try:  # niente passthrough (resources/lib/audio.py); dopo «aperto», se no il servizio lo rimetterebbe subito
         audio.Audio(profile_path("audio.json"), log=log).stereo()
     except (audio.AudioError, OSError, KeyError, TypeError, ValueError) as e:
         log(f"audio dei canali non impostato: {e}")
@@ -313,6 +315,14 @@ def livetv_fetch(url):
     return engine.open_url(url, timeout=15).decode("utf-8", "replace")
 
 
+def livetv_dns():
+    """Il DNS per LiveTV: Quad9 cifrato (resources/lib/dns.py; il provider può bloccare livetv.sx), se non è spento
+    nelle impostazioni."""
+    if ADDON.getSetting("livetv_dns") == "false":
+        return contextlib.nullcontext()
+    return dns.resolving(log=lambda text: log("LiveTV: " + text))
+
+
 def livetv_today():
     """Le partite di oggi: (partite, competizioni non lette). Dalla copia di prima se è di oggi, dello stesso sito e
     letta da meno di LIVETV_EVERY secondi (Kodi rilegge la lista tornando indietro da una partita)."""
@@ -326,7 +336,8 @@ def livetv_today():
     if (isinstance(cache, dict) and cache.get("giorno") == day and cache.get("sito") == base
             and 0 <= time.time() - cache.get("letto", 0) < LIVETV_EVERY):
         return cache.get("partite") or [], []
-    matches, failed = livetv.today_matches(base, livetv_fetch, now.tm_mday, now.tm_mon)
+    with livetv_dns():
+        matches, failed = livetv.today_matches(base, livetv_fetch, now.tm_mday, now.tm_mon)
     if not failed:  # con qualche pagina non letta si riprova la prossima volta
         os.makedirs(os.path.dirname(profile_path("livetv.json")), exist_ok=True)
         tmp = profile_path("livetv.json.tmp")
@@ -361,7 +372,8 @@ def show_match(page_url, match_name):
         end([action("Pagina non di LiveTV", azione="livetv")], content="files")
         return
     try:
-        page = livetv_fetch(page_url)
+        with livetv_dns():
+            page = livetv_fetch(page_url)
     except (OSError, ValueError) as e:
         log(f"LiveTV {page_url}: {e}")
         xbmcgui.Dialog().notification(TITLE, f"LiveTV non risponde: {e}", xbmcgui.NOTIFICATION_ERROR, 6000)

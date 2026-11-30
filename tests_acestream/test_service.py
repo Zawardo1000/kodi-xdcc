@@ -234,7 +234,7 @@ def test_video_non_nostri(svc, watching):
     assert not svc.engine.on and watching == []
 
 
-STEREO = {"audiooutput.passthrough": False, "audiooutput.channels": 1}
+STEREO = {"audiooutput.passthrough": False, "audiooutput.channels": 8}  # durante i canali: solo il passthrough
 KODI = {"audiooutput.passthrough": True, "audiooutput.channels": 8}  # quelle di Kodi (fake_kodi.reset)
 
 
@@ -244,9 +244,18 @@ def pass_to_kodi(svc, path):
     svc.sound.stereo()
 
 
+DISK = {}  # guisettings.xml: quello che Kodi riprende all'avvio
+
+
+def kodi_saves():
+    DISK.clear()
+    DISK.update(fake_kodi.kodi_settings)
+
+
 @pytest.fixture
 def sound(svc, tmp_path):
-    svc.sound = audio.Audio(str(tmp_path / "audio.json"))
+    kodi_saves()
+    svc.sound = audio.Audio(str(tmp_path / "audio.json"), persisted=lambda: dict(DISK))
     return svc.sound
 
 
@@ -270,19 +279,37 @@ def test_audio_cambiando_canale(svc, watching, sound):
     assert fake_kodi.kodi_settings == STEREO
     svc.started()
     play(svc, B)
-    assert fake_kodi.kodi_settings == STEREO and sound.saved() == KODI  # quelle di prima del primo canale
+    assert fake_kodi.kodi_settings == STEREO and sound.saved() == {"audiooutput.passthrough": True}  # di prima
     play(svc, "/storage/emulated/0/film.mkv")  # poi un film: col suo audio di sempre
     assert fake_kodi.kodi_settings == KODI
 
 
 def test_audio_dopo_un_crash_di_kodi(tmp_path):
+    """Il 29/11 sulla Xiaomi: Kodi salva lo stereo, viene chiuso da Android più volte; non deve restare in stereo."""
     fake_kodi.reset()
+    kodi_saves()
     path = str(tmp_path / "audio.json")
-    audio.Audio(path).stereo()  # si guardava un canale e Kodi si è chiuso male: impostazioni rimaste in stereo
-    assert fake_kodi.kodi_settings == STEREO
-    s = service.Service(FakeEngine(), home=fake_kodi.Window(10000), now=Clock(), sound=audio.Audio(path))
-    step(s)  # il primo giro del servizio al nuovo avvio di Kodi
-    assert fake_kodi.kodi_settings == KODI and audio.Audio(path).saved() is None
+
+    def kodi_starts():
+        fake_kodi.kodi_settings.clear()
+        fake_kodi.kodi_settings.update(DISK)  # in memoria quello del suo file
+        clock = Clock()
+        s = service.Service(FakeEngine(), home=fake_kodi.Window(10000), now=clock,
+                            sound=audio.Audio(path, persisted=lambda: dict(DISK)))
+        s.clock = clock
+        step(s)  # il primo giro del servizio
+        return s
+
+    audio.Audio(path).stereo()  # si guardava un canale...
+    kodi_saves()  # ...Kodi ha salvato lo stereo (uscita pulita durante il canale)
+    kodi_starts()
+    assert fake_kodi.kodi_settings == KODI  # rimesse, ma solo in memoria
+    s = kodi_starts()  # chiuso da Android prima di salvarle: al riavvio di nuovo stereo...
+    assert fake_kodi.kodi_settings == KODI  # ...e si rimettono ancora
+    kodi_saves()  # finalmente salvate
+    s.clock.t += service._AUDIO_RECHECK
+    step(s)
+    assert audio.Audio(path).saved() is None
 
 
 def test_audio_all_uscita_da_kodi(svc, watching, sound):
@@ -299,7 +326,7 @@ def test_audio_kodi_non_risponde(svc, watching, sound):
     play(svc, A)
     fake_kodi.jsonrpc["down"] = True
     play(svc, "")
-    assert sound.saved() == KODI  # non rimesse: il file resta
+    assert sound.saved() == {"audiooutput.passthrough": True}  # non rimesso: il file resta
     fake_kodi.jsonrpc["down"] = False
     play(svc, "", 30)
     assert fake_kodi.kodi_settings == STEREO  # non si riprova a ogni giro...

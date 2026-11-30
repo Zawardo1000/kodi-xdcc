@@ -53,6 +53,11 @@
                         <heading>30022</heading>
                     </control>
                 </setting>
+                <setting id="livetv_dns" type="boolean" label="30024" help="30025">
+                    <level>0</level>
+                    <default>true</default>
+                    <control type="toggle"/>
+                </setting>
             </group>
         </category>
         <category id="motore" label="30000">

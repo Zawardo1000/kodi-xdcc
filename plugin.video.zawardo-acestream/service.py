@@ -26,9 +26,10 @@ non onPlayBackStopped, che è lo stop dell'utente o un altro video). Un nostro c
 riapre, con la sua riserva nuova (la diretta vecchia si chiude prima nel motore), al massimo _RESTART_MAX volte in
 _RESTART_WINDOW secondi.
 
-Audio: per i canali l'addon mette Kodi in stereo senza passthrough (resources/lib/audio.py), salvando prima le sue
-impostazioni; il servizio le rimette appena non si guarda più un nostro canale (e nessuno sta per partire), all'uscita
-da Kodi e, dopo un Kodi chiuso male, al suo avvio.
+Audio: per i canali l'addon spegne il passthrough di Kodi (resources/lib/audio.py), salvando prima com'era; il
+servizio lo rimette appena non si guarda più un nostro canale (e nessuno sta per partire), all'uscita da Kodi e a ogni
+suo avvio finché Kodi non l'ha salvato nel suo file (lo cambia solo in memoria: chiuso da Android, al riavvio
+riprenderebbe quello dei canali). Intanto lo ricontrolla ogni _AUDIO_RECHECK secondi.
 
 Aggiornamenti del motore: un controllo al giorno (engine.CHECK_EVERY), solo a motore spento; quello nuovo si prova
 prima di usarlo. Alla prima partenza toglie anche i resti del test fatto a mano (outpace-probe).
@@ -57,6 +58,7 @@ _UPDATE_RETRY = 3600  # dopo un controllo degli aggiornamenti non riuscito (nien
 _FIRST_UPDATE = 120  # il primo controllo: un po' dopo l'avvio di Kodi (la rete può non essere pronta)
 _OPEN_TIMEOUT = 45  # secondi: uno stream passato a Kodi che non è partito entro tanto non partirà
 _AUDIO_RETRY = 60  # secondi: impostazioni audio non rimesse (Kodi non risponde), si riprova fra tanto
+_AUDIO_RECHECK = 60  # secondi: rimesse, ma Kodi non le ha ancora salvate nel suo file; si ricontrolla fra tanto
 _RESTART_MAX = 3  # riaperture di un canale che si chiude da solo...
 _RESTART_WINDOW = 600  # ...in tanti secondi; poi lo si dice e basta
 
@@ -153,7 +155,9 @@ class Service:
         if self.watched and playing != self.watched:  # Kodi ha smesso di riprodurlo (stop, o un altro canale)
             self._stop_stream(self.watched)
         self.watched = playing
-        if not playing and not self._opened():
+        if playing:
+            self.sound_retry = 0.0  # a fine canale si rimettono subito
+        elif not self._opened():
             self._restore_audio()
         if self.to_restart and not current and not self._opened() and not self._stopping():
             self._restart(self.to_restart)
@@ -168,12 +172,14 @@ class Service:
             self._run(self._update, False)
 
     def _restore_audio(self):
-        """Le impostazioni audio di Kodi com'erano prima dei canali: subito se un nostro canale non si guarda più,
-        o all'avvio se Kodi si era chiuso male mentre se ne guardava uno."""
+        """Le impostazioni audio di Kodi com'erano prima dei canali: subito se un nostro canale non si guarda più, e
+        a ogni avvio di Kodi (e ogni tanto) finché Kodi non le ha salvate nel suo file."""
         if self.sound is None or self.now() < self.sound_retry:
             return
         try:
             self.sound.restore()
+            if self.sound.saved() is not None:  # Kodi non le ha ancora salvate nel suo file
+                self.sound_retry = self.now() + _AUDIO_RECHECK
         except (audio.AudioError, OSError, KeyError, TypeError, ValueError) as e:
             log(f"impostazioni audio di Kodi non rimesse, riprovo fra un minuto: {e}", xbmc.LOGWARNING)
             self.sound_retry = self.now() + _AUDIO_RETRY
@@ -367,7 +373,10 @@ def main():
         return
     remove_probe(root)
     eng = engine.Engine(root, os.path.join(profile, "motore.log"), log=log)
-    service = Service(eng, sound=audio.Audio(os.path.join(profile, "audio.json"), log=log))
+    guisettings = xbmcvfs.translatePath("special://profile/guisettings.xml")
+    sound = audio.Audio(os.path.join(profile, "audio.json"), log=log,
+                        persisted=lambda: audio.read_guisettings(guisettings))
+    service = Service(eng, sound=sound)
     service.player = Player(service)
     service._set("")
     monitor = xbmc.Monitor()

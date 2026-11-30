@@ -49,10 +49,9 @@ def test_guarda(addon, engine_on):
     opened = json.loads(fake_kodi.window["zawardoace.aperto"])  # il servizio controlla che Kodi lo faccia partire
     assert opened["url"] == STREAM["playback_url"] and opened["nome"] == "Canale dal motore"
     assert [(e["id"], e["nome"]) for e in addon.store().history()] == [(ID1, "Canale dal motore")]
-    # audio stereo senza passthrough, con quello di Kodi salvato per il servizio
-    assert fake_kodi.kodi_settings == {"audiooutput.passthrough": False, "audiooutput.channels": 1}
-    assert json.load(open(addon.profile_path("audio.json"))) == {"audiooutput.passthrough": True,
-                                                                 "audiooutput.channels": 8}
+    # niente passthrough, con quello di Kodi salvato per il servizio
+    assert fake_kodi.kodi_settings == {"audiooutput.passthrough": False, "audiooutput.channels": 8}  # solo quello
+    assert json.load(open(addon.profile_path("audio.json"))) == {"audiooutput.passthrough": True}
 
 
 def test_guarda_anche_se_kodi_non_cambia_l_audio(addon, engine_on):
@@ -388,3 +387,22 @@ def test_guardato_da_live_soccer_tiene_il_nome_vecchio(addon, engine_on):
     addon.router(f"?azione=guarda&id={ID1}")  # dalla pagina della partita: senza nome
     assert [(e["id"], e["nome"]) for e in addon.store().history()] == [(ID1, "Eleven Sports 2 HD [PL]"),
                                                                       (ID2, "Altro")]  # in cima, senza doppioni
+
+
+def test_live_soccer_col_dns_di_quad9(addon, livetv_site, monkeypatch):
+    import contextlib
+    opened = []
+
+    @contextlib.contextmanager
+    def resolving(log=None):
+        opened.append("quad9")
+        yield
+
+    monkeypatch.setattr(addon.dns, "resolving", resolving)
+    addon.router("?azione=livetv")
+    addon.router("?azione=livetv_partita&pagina=https%3A%2F%2Flivetv.sx%2Fenx%2Feventinfo%2F677027029__%2F")
+    assert opened == ["quad9", "quad9"]  # la lista e la partita
+    fake_kodi.settings["livetv_dns"] = "false"  # spento nelle impostazioni: il DNS di sistema
+    addon.router("?azione=livetv_aggiorna")
+    addon.router("?azione=livetv")
+    assert opened == ["quad9", "quad9"]

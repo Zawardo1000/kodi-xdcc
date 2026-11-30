@@ -70,10 +70,11 @@ stesso repository (Add-on video → **Zawardo XDCC Direct**).
 - **Canale chiuso da solo:** se Kodi resta 20 secondi senza dati chiude lo stream (prova a riprenderlo dal punto in
   cui era, e su una diretta non si può). Un canale partito che si chiude così, senza lo stop, si riapre subito con la
   sua riserva, al massimo 3 volte in 10 minuti.
-- **Audio:** durante i canali Kodi va in stereo e decodifica lui l'audio, senza passthrough: in passthrough, per
-  rimettere a posto la sincronia, fermava l'audio per un attimo più volte di fila (microblocchi per i primi
-  15-30 secondi). Le impostazioni audio di prima si salvano e tornano appena non si guarda più un canale,
-  all'uscita da Kodi (se fa in tempo) o, se non sono tornate (uscita, crash), al suo avvio successivo.
+- **Audio:** durante i canali Kodi decodifica lui l'audio, senza passthrough: in passthrough, per rimettere a posto
+  la sincronia, fermava l'audio per un attimo più volte di fila (microblocchi per i primi 15-30 secondi). Si tocca
+  solo il passthrough (i canali audio di Kodi restano quelli scelti). Torna com'era appena non si guarda più un
+  canale, all'uscita da Kodi e a ogni suo avvio finché Kodi non l'ha salvato nel suo file: Kodi cambia le
+  impostazioni solo in memoria, e se lo chiude Android al riavvio riprende quelle salvate.
 - **Fine visione:** la diretta si chiude anche nel motore, così riaprendo il canale si riparte con i 30 secondi di
   riserva (il motore, da solo, la terrebbe aperta 30 secondi e la ridarebbe senza riserva).
 - **Menu:** preferiti (tenendo premuto OK: rinomina, sposta su/giù/in cima, togli), cronologia (col nome che dà il motore) e «Importa link»: da un file (pagina HTML, lista M3U,
@@ -88,7 +89,9 @@ stesso repository (Add-on video → **Zawardo XDCC Direct**).
   sito è nelle impostazioni, perché ogni tanto cambia). Aprendo una partita si leggono dalla sua pagina i soli link
   Ace Stream, con lingua, bitrate e voto del sito: compaiono poco prima dell'inizio. Un link si guarda come un
   preferito e, tenendo premuto OK, si aggiunge ai preferiti; nella cronologia va col nome che il canale ha già
-  (preferiti o cronologia), se no con quello del motore.
+  (preferiti o cronologia), se no con quello del motore. L'indirizzo di LiveTV lo chiede al DNS cifrato di Quad9
+  (DNS-over-TLS, 9.9.9.9 porta 853) e non a quello del provider, che può bloccarlo; se Quad9 non risponde usa
+  quello normale (impostazione).
 - **Da altri addon:** `plugin://plugin.video.zawardo-acestream/?azione=guarda&id=ID`, oppure nella forma di Horus
   `?action=play&id=ID`.
 

@@ -95,3 +95,11 @@ msgstr ""
 msgctxt "#30023"
 msgid "The site changes domain now and then: if Live soccer stops finding matches, put the new one here."
 msgstr ""
+
+msgctxt "#30024"
+msgid "Use Quad9's encrypted DNS for LiveTV"
+msgstr ""
+
+msgctxt "#30025"
+msgid "The internet provider's DNS can block livetv.sx: the add-on asks Quad9 instead (DNS-over-TLS), only for LiveTV. If Quad9 does not answer, the normal DNS is used."
+msgstr ""
