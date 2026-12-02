@@ -45,7 +45,14 @@ import zipfile
 
 RELEASES = "https://api.github.com/repos/outpace-stream/outpace-engine/releases/latest"
 USER_AGENT = "Kodi plugin.video.zawardo-acestream"
-CHECK_EVERY = 24 * 3600  # controllo delle versioni nuove
+CHECK_EVERY = 6 * 3600  # controllo delle versioni nuove mentre Kodi resta acceso
+RECHECK_AFTER = 3600  # ...e a ogni avvio di Kodi, se l'ultimo ha più di tanto (fino alla 0.5.6: uno al giorno, e la
+# 1.5.0, uscita la sera, si è dovuta cercare a mano)
+PREBUFFER_DEADLINE_MS = 8000  # il video parte al più tanto dopo il primo dato, anche con meno dei 30 s di riserva: la
+# posizione resta quella (circa 30 s dietro la diretta) e il resto della riserva arriva mentre si guarda (di serie
+# 15 s).
+# Provati 5 s sulla Xiaomi (02/12): al più 3 s guadagnati, solo sui canali lenti, che partivano con 6 s di riserva e si
+# fermavano subito (SkySP PL: 52 s fermo su 81); l'utente ha preferito il margine
 # il file della release per (sistema, processore)
 _TRIPLES = {
     ("android", "arm64"): "aarch64-linux-android", ("android", "armv7"): "armv7-linux-androideabi",
@@ -229,6 +236,8 @@ class Engine:
         self.now, self.sleep = now, sleep
         self.system = system or detect_system()
         self.peers = DEFAULT_PEERS
+        self.seeding = True  # manda ai peer i pezzi che ha (OUTPACE_ENABLE_SEEDING; dalla 1.5.0 anche a quelli da cui
+        # scarica: centinaia di kB/s sui canali pieni)
         self._abi = abi
         self.proc = None
         self.port = None
@@ -313,13 +322,13 @@ class Engine:
         os.replace(tmp, final)
 
     def update(self, port, force=False, progress=None):
-        """Se c'è una versione più nuova (al massimo un controllo ogni CHECK_EVERY, salvo force o motore mancante), la
+        """Se c'è una versione più nuova (al massimo un controllo ogni RECHECK_AFTER, salvo force o motore mancante), la
         scarica, la prova e la rende quella in uso; le altre si cancellano. Mai col motore acceso. -> la versione
         nuova, o None. EngineError se non riesce (resta quella di prima)."""
         if self.running():
             return None
         current = self.current()
-        if current and not force and self.now() - self.state().get("controllato", 0) < CHECK_EVERY:
+        if current and not force and self.now() - self.state().get("controllato", 0) < RECHECK_AFTER:
             return None
         version, url, sha_url, name = self.latest()
         self._save_state(controllato=int(self.now()))
@@ -374,7 +383,10 @@ class Engine:
                     OUTPACE_CACHE_DIR=os.path.join(self.root, "cache"), OUTPACE_ACE_COMPAT="true",
                     OUTPACE_PEER_LISTEN=f"0.0.0.0:{peer_port}", OUTPACE_RTMP_BIND="127.0.0.1:0",
                     OUTPACE_MAX_ACTIVE_UPSTREAMS=str(self.peers),
-                    OUTPACE_MAX_PARALLEL_CONNECT=str(max(12, self.peers * 3)))  # dopo un blocco: peer nuovi prima
+                    OUTPACE_MAX_PARALLEL_CONNECT=str(max(12, self.peers * 3)),  # dopo un blocco: peer nuovi prima
+                    OUTPACE_PREBUFFER_TIMEOUT_MS=str(PREBUFFER_DEADLINE_MS),
+                    OUTPACE_ENABLE_SEEDING="true" if self.seeding else "false",
+                    OUTPACE_HLS_AS_TS="true")  # i canali che nel catalogo sono HLS: come TS, quello che diciamo a Kodi
     # L'attesa prima di buttare via tutti i peer (OUTPACE_STALE_UPSTREAM_TIMEOUT_MS) resta quella di serie, 12 s: con 6
     # (0.4.0-0.5.1) il motore ripartiva da 1-4 peer, dopo 6 s li buttava di nuovo e così via (11 volte in 88 s sulla
     # Xiaomi, 4 MB arrivati), finché Kodi, 20 s senza dati, chiudeva lo stream.

@@ -1,6 +1,32 @@
 <?xml version="1.0" encoding="utf-8" standalone="yes"?>
 <settings version="1">
     <section id="plugin.video.zawardo-acestream">
+        <category id="avvio" label="30028">
+            <group id="1" label="30029">
+                <setting id="avvio" type="boolean" label="30030" help="30031">
+                    <level>0</level>
+                    <default>false</default>
+                    <control type="toggle"/>
+                </setting>
+                <setting id="avvio_pagina" type="string" label="30032" parent="avvio">
+                    <level>0</level>
+                    <default>cronologia</default>
+                    <constraints>
+                        <options>
+                            <option label="30033">menu</option>
+                            <option label="30034">preferiti</option>
+                            <option label="30035">cronologia</option>
+                            <option label="30036">livetv</option>
+                            <option label="30037">telegram</option>
+                        </options>
+                    </constraints>
+                    <dependencies>
+                        <dependency type="enable" setting="avvio">true</dependency>
+                    </dependencies>
+                    <control type="spinner" format="string"/>
+                </setting>
+            </group>
+        </category>
         <category id="telegram" label="30010">
             <group id="1" label="30011">
                 <setting id="collega" type="action" label="30012">
@@ -81,6 +107,11 @@
                         <maximum>32</maximum>
                     </constraints>
                     <control type="spinner" format="integer"/>
+                </setting>
+                <setting id="manda" type="boolean" label="30026" help="30027">
+                    <level>0</level>
+                    <default>true</default>
+                    <control type="toggle"/>
                 </setting>
                 <setting id="aggiorna" type="action" label="30004">
                     <level>0</level>

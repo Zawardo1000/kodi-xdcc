@@ -65,7 +65,21 @@ stesso repository (Add-on video → **Zawardo XDCC Direct**).
     app, ma sì caricarli come codice).
   - Linux (anche LibreELEC/CoreELEC) e Windows: nella cartella dati dell'addon, avviato direttamente (su Windows
     senza finestra). Al primo avvio Windows può chiedere il permesso del firewall per le connessioni del motore.
-- **Aggiornamenti:** un controllo al giorno, a motore spento; la versione nuova si prova prima di usarla.
+- **Aggiornamenti:** a ogni avvio di Kodi (se l'ultimo controllo ha più di un'ora) e ogni 6 ore, a motore spento; la
+  versione nuova si prova prima di usarla. Un motore compilato a mano si prova con un comando nascosto
+  (`?azione=motore_file&file=...&versione=1.5.0-main`); «Aggiorna il motore» rimette la release.
+- **Partenza:** il motore parte circa 30 secondi dietro la diretta e raccoglie quella riserva prima di passare il
+  video a Kodi, ma al più per 8 secondi dal primo dato: il resto arriva mentre si guarda.
+- **All'accensione di Kodi:** nelle impostazioni (Avvio) si può far aprire da solo l'addon su una pagina: menu,
+  Preferiti, Cronologia, Live soccer o Preferiti da Telegram. Solo quando Kodi parte davvero, dalla schermata
+  principale e senza video; Indietro torna alla schermata principale.
+- **Schermata del lettore:** aprendola (quella con lo stop) compare in alto a destra un riquadro con peer attivi,
+  velocità, quanto si è dietro la diretta, quanto si manda ai peer e quante volte il motore ha cambiato peer, e sotto
+  il grafico degli ultimi 5 minuti: una colonna ogni 5 secondi con quanto arriva rispetto a quanto produce la diretta
+  (100% = al passo; media di 30 secondi). Se il motore resta senza dati più di 10 secondi lo dice una riga arancione
+  in fondo.
+- **Manda ai peer:** come il motore originale, il motore manda i pezzi che ha anche ai peer da cui scarica (Outpace
+  1.5.0); sui canali pieni sono centinaia di kB/s, quindi su una connessione a consumo si spegne nelle impostazioni.
 - **Peer:** 16 insieme (impostazione, fino a 32; Outpace da solo ne usa 4).
 - **Canale chiuso da solo:** se Kodi resta 20 secondi senza dati chiude lo stream (prova a riprenderlo dal punto in
   cui era, e su una diretta non si può). Un canale partito che si chiude così, senza lo stop, si riapre subito con la

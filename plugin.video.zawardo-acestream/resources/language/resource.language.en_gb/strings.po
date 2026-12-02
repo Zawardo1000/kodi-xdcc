@@ -103,3 +103,51 @@ msgstr ""
 msgctxt "#30025"
 msgid "The internet provider's DNS can block livetv.sx: the add-on asks Quad9 instead (DNS-over-TLS), only for LiveTV. If Quad9 does not answer, the normal DNS is used."
 msgstr ""
+
+msgctxt "#30026"
+msgid "Send pieces to the peers you download from"
+msgstr ""
+
+msgctxt "#30027"
+msgid "Like the original engine. On busy channels it can reach hundreds of kB/s: on a metered connection turn it off. Applies the next time the engine starts."
+msgstr ""
+
+msgctxt "#30028"
+msgid "Startup"
+msgstr ""
+
+msgctxt "#30029"
+msgid "When Kodi starts"
+msgstr ""
+
+msgctxt "#30030"
+msgid "Open the add-on when Kodi starts"
+msgstr ""
+
+msgctxt "#30031"
+msgid "Only when Kodi really starts (not when Android brings it back from the background), from the home screen and with nothing playing. Back returns to the home screen."
+msgstr ""
+
+msgctxt "#30032"
+msgid "Page"
+msgstr ""
+
+msgctxt "#30033"
+msgid "Add-on menu"
+msgstr ""
+
+msgctxt "#30034"
+msgid "Favourites"
+msgstr ""
+
+msgctxt "#30035"
+msgid "History"
+msgstr ""
+
+msgctxt "#30036"
+msgid "Live soccer"
+msgstr ""
+
+msgctxt "#30037"
+msgid "Favourites from Telegram"
+msgstr ""

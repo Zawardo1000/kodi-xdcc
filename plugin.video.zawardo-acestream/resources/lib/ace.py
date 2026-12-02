@@ -45,6 +45,18 @@ def stat(stat_url, timeout=5):
             "speed_down": float(response.get("speed_down") or 0), "downloaded": int(response.get("downloaded") or 0)}
 
 
+def status(port, content_id, timeout=3):
+    """Lo stato della diretta nell'API nativa del motore: peer, bitrate, uploaded, recovery e dalla 1.5.0 phase
+    («ended» con reason: source_ended, stopped, idle; resta leggibile circa 60 s), stalled, lag. {} se non risponde
+    (o se la diretta non c'è più da tempo)."""
+    try:
+        with _LOCAL.open(f"http://127.0.0.1:{port}/streams/ace/cid:{content_id}/status", timeout=timeout) as response:
+            data = json.loads(response.read())
+    except (OSError, ValueError):
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
 def close(port, content_id, timeout=5):
     """Chiude la diretta nel motore. Lo stop toglie solo il permesso di guardarla: senza spettatori il motore la
     tiene aperta altri 30 s, e chi la riapre in quel tempo la prende al punto in cui è, senza i 30 s di riserva

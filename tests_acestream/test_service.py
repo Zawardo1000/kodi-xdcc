@@ -1,12 +1,13 @@
 """Il servizio: accende il motore quando l'addon lo chiede (scaricandolo la prima volta), risponde con la porta o
 l'errore, lo spegne quando nessuno guarda più, ferma lo stream a fine visione, controlla gli aggiornamenti."""
 import json
+import sys
 
 import pytest
 
 import fake_kodi
 import service
-from resources.lib import audio, engine
+from resources.lib import audio, engine, osd
 
 
 class FakeEngine:
@@ -65,6 +66,8 @@ def svc():
     fake_kodi.reset()
     clock = Clock()
     s = service.Service(FakeEngine(), home=fake_kodi.Window(10000), now=clock)
+    s.overlay = osd.Overlay(sys.modules["xbmcgui"], "sfondo.png")  # come in Kodi (main): con il riquadro
+    s.kodi_ready = True
     s.clock = clock
     return s
 
@@ -197,6 +200,7 @@ def watching(svc, monkeypatch):
     stopped = []
     monkeypatch.setattr(service.ace, "stop", stopped.append)
     monkeypatch.setattr(service.ace, "close", lambda port, cid: stopped.append(("close", port, cid)))
+    monkeypatch.setattr(service.ace, "status", lambda port, cid, timeout=3: {})
     fake_kodi.window.update({"zawardoace.cmd:" + A: "cmd-a", "zawardoace.cmd:" + B: "cmd-b"})
     return stopped
 
@@ -319,7 +323,11 @@ def test_audio_dopo_un_crash_di_kodi(tmp_path):
         s = service.Service(FakeEngine(), home=fake_kodi.Window(10000), now=clock,
                             sound=audio.Audio(path, persisted=lambda: dict(DISK)))
         s.clock = clock
-        step(s)  # il primo giro del servizio
+        step(s)  # il servizio parte all'accensione: Kodi non ancora pronto, niente
+        assert fake_kodi.kodi_settings == DISK
+        fake_kodi.conditions.add("Window.IsActive(10000)")  # Kodi sulla schermata principale: pronto
+        step(s)
+        fake_kodi.conditions.discard("Window.IsActive(10000)")
         return s
 
     audio.Audio(path).stereo()  # si guardava un canale...
@@ -378,6 +386,17 @@ def test_riapre_un_canale_chiuso_da_solo(svc, watching):
     assert any("lo riapro" in c[1] for c in fake_kodi.calls if c[0] == "notification")
     step(svc)
     assert len(reopened()) == 1  # una volta sola
+
+
+def test_non_riapre_una_trasmissione_finita(svc, watching, monkeypatch):
+    monkeypatch.setattr(service.ace, "status", lambda port, cid, timeout=3: {"phase": "ended",
+                                                                             "reason": "source_ended"})
+    start_channel(svc, A, "cid-a")
+    play(svc, "")
+    svc.playback_ended(by_itself=True)
+    step(svc)
+    assert reopened() == []
+    assert ("notification", "DAZN1: la trasmissione è finita") in fake_kodi.calls
 
 
 def test_non_riapre_dopo_lo_stop(svc, watching):
@@ -461,6 +480,29 @@ def test_motore_di_prova_non_mentre_si_guarda(svc, watching):
     assert svc.engine.calls[-1][0] == "install_file"
 
 
+def test_riquadro_nella_schermata_del_lettore(svc, watching, monkeypatch):
+    asked = []
+    monkeypatch.setattr(service.ace, "status", lambda port, cid, timeout=3: asked.append(cid) or {
+        "bitrate": 6e6, "uploaded": 1048576, "recovery": {"active_upstreams": 8}, "lag": {"head_pieces": 0}})
+    fake_kodi.window["zawardoace.cid:" + A] = "cid-a"
+    play(svc, A)
+    assert asked == ["cid-a"] and fake_kodi.added == {}  # schermata chiusa: solo il grafico raccoglie (ogni 5 s)
+    fake_kodi.conditions.add("Window.IsActive(videoosd)")
+    play(svc, A, 0.5)
+    box = fake_kodi.added[osd.FULLSCREEN_VIDEO][1]
+    assert len(asked) == 2 and "Peer attivi: 8" in box.text and "Arrivo dati: -" in box.text
+    play(svc, A, 0.5)
+    assert len(asked) == 2  # al massimo una volta al secondo
+    play(svc, A, 1)
+    assert len(asked) == 3 and "Mando ai peer: 0,0 Mbit/s" in box.text
+    play(svc, A, 3)  # 5 s dalla prima colonna: un'altra
+    assert len(svc.arrivals.columns) == 2
+    play(svc, "")  # fine visione: via
+    assert fake_kodi.added[osd.FULLSCREEN_VIDEO] == []
+    play(svc, B)
+    assert svc.arrivals.columns == [None]  # un altro canale: grafico nuovo
+
+
 def test_attesa_dalle_impostazioni(svc):
     fake_kodi.settings["attesa"] = "120"
     ask(svc)
@@ -497,3 +539,24 @@ def test_resti_della_prova(tmp_path):
     (tmp_path / "files" / "outpace-probe" / "1.4.0").mkdir(parents=True)
     service.remove_probe(str(root))
     assert not (tmp_path / "files" / "outpace-probe").exists()
+
+
+def test_aspetta_che_kodi_sia_pronto(svc):
+    svc.kodi_ready = False  # il servizio parte all'accensione: Kodi ancora senza JSON-RPC
+    fake_kodi.window["zawardoace.richiesta"] = "r1"
+    step(svc)
+    svc.clock.t += 5
+    step(svc)
+    assert svc.engine.calls == [] and "zawardoace.risposta" not in fake_kodi.window
+    fake_kodi.conditions.add("Window.IsActive(10000)")  # la schermata principale: Kodi pronto
+    step(svc)
+    assert svc.engine.calls == [("start", 6888)]
+
+
+def test_pronto_comunque_dopo_un_po(svc):
+    svc.kodi_ready = False  # Kodi aperto da un'altra app su un video: la finestra di partenza non si apre
+    step(svc)
+    assert not svc.kodi_ready
+    svc.clock.t += 31
+    step(svc)
+    assert svc.kodi_ready

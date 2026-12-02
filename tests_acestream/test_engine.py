@@ -248,6 +248,17 @@ def test_un_controllo_al_giorno_e_versione_nuova(tmp_path):
     assert lab.engine.update(6888) is None  # già l'ultima
 
 
+def test_controllo_a_ogni_avvio_di_kodi(tmp_path):
+    lab = Lab(tmp_path)
+    lab.engine.update(6888)
+    lab.net.publish("1.5.0")  # esce la sera
+    calls = len(lab.net.calls)
+    lab.clock[0] += engine.RECHECK_AFTER - 60
+    assert lab.engine.update(6888) is None and len(lab.net.calls) == calls  # Kodi riaperto subito: niente rete
+    lab.clock[0] += 120  # riaperto dopo più di un'ora: si controlla (prima: dopo un giorno)
+    assert lab.engine.update(6888) == "1.5.0"
+
+
 def test_versione_nuova_che_non_parte(tmp_path):
     lab = Lab(tmp_path)
     lab.engine.update(6888)
@@ -336,9 +347,15 @@ def test_peer_e_log_precedente(tmp_path):
     env = lab.procs[-1].kwargs["env"]
     assert env["OUTPACE_MAX_ACTIVE_UPSTREAMS"] == "10" and env["OUTPACE_MAX_PARALLEL_CONNECT"] == "30"
     assert "OUTPACE_STALE_UPSTREAM_TIMEOUT_MS" not in env  # quella di serie (12 s): con 6 il motore girava a vuoto
+    assert env["OUTPACE_PREBUFFER_TIMEOUT_MS"] == "8000" and "OUTPACE_PREBUFFER_MS" not in env  # posizione invariata
+    assert env["OUTPACE_HLS_AS_TS"] == "true" and env["OUTPACE_ENABLE_SEEDING"] == "true"
     old = os.path.join(os.path.dirname(lab.engine.log_path), "motore.old.log")
     assert open(old, "rb").read() == b"visione di prima\n"  # il log della volta prima resta
     assert engine.Engine("x", "y", system="linux").peers == 16  # di serie 16 (Outpace da solo ne usa 4)
+    lab.engine.stop()
+    lab.engine.seeding = False  # «Manda ai peer» spento
+    lab.engine.start(6888)
+    assert lab.procs[-1].kwargs["env"]["OUTPACE_ENABLE_SEEDING"] == "false"
 
 
 def test_avvio_e_arresto(tmp_path):

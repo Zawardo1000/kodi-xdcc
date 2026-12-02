@@ -26,6 +26,7 @@ def reset():
     home["path"] = ""
     labels.clear()
     conditions.clear()
+    added.clear()
     kodi_settings.clear()
     kodi_settings.update({"audiooutput.passthrough": True, "audiooutput.channels": 8})
     jsonrpc["down"] = False
@@ -138,9 +139,57 @@ class File:
         pass
 
 
+added = {}  # controlli aggiunti dagli addon alle finestre di Kodi: id della finestra -> [controlli]
+
+
+class _Control:
+    def __init__(self, *args, **kwargs):
+        self.args, self.kwargs, self.visible, self.text = args, kwargs, None, ""
+
+    def setVisibleCondition(self, condition, allowHiddenFocus=False):
+        self.visible = condition
+
+    def setText(self, text):
+        self.text = text
+
+    def setLabel(self, label):
+        self.text = label
+
+    def setHeight(self, height):
+        self.kwargs["height"] = height
+
+    def setWidth(self, width):
+        self.kwargs["width"] = width
+
+    def setPosition(self, x, y):
+        self.kwargs["x"], self.kwargs["y"] = x, y
+
+    def setColorDiffuse(self, color):
+        self.kwargs["colorDiffuse"] = color
+
+
+class ControlImage(_Control):
+    pass
+
+
+class ControlTextBox(_Control):
+    pass
+
+
+class ControlLabel(_Control):
+    pass
+
+
 class Window:
     def __init__(self, window_id):
-        pass
+        self.id = window_id
+
+    def addControls(self, controls):
+        added.setdefault(self.id, []).extend(controls)
+
+    def removeControls(self, controls):
+        for control in controls:
+            added[self.id].remove(control)
 
     def getProperty(self, key):
         return window.get(key, "")
@@ -213,6 +262,7 @@ def install():
     xbmcaddon.Addon = Addon
     xbmcgui = types.ModuleType("xbmcgui")
     xbmcgui.ListItem, xbmcgui.Dialog, xbmcgui.DialogProgress, xbmcgui.Window = ListItem, Dialog, DialogProgress, Window
+    xbmcgui.ControlImage, xbmcgui.ControlTextBox, xbmcgui.ControlLabel = ControlImage, ControlTextBox, ControlLabel
     xbmcgui.NOTIFICATION_INFO, xbmcgui.NOTIFICATION_ERROR = "info", "error"
     xbmcplugin = types.ModuleType("xbmcplugin")
     for name in ("setContent", "addDirectoryItems", "endOfDirectory", "setResolvedUrl"):

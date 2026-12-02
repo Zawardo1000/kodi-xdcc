@@ -103,3 +103,51 @@ msgstr "Usa il DNS cifrato di Quad9 per LiveTV"
 msgctxt "#30025"
 msgid "The internet provider's DNS can block livetv.sx: the add-on asks Quad9 instead (DNS-over-TLS), only for LiveTV. If Quad9 does not answer, the normal DNS is used."
 msgstr "Il DNS del provider può bloccare livetv.sx: l'addon chiede invece a Quad9 (DNS-over-TLS), solo per LiveTV. Se Quad9 non risponde, usa il DNS normale."
+
+msgctxt "#30026"
+msgid "Send pieces to the peers you download from"
+msgstr "Manda ai peer i pezzi che hai"
+
+msgctxt "#30027"
+msgid "Like the original engine. On busy channels it can reach hundreds of kB/s: on a metered connection turn it off. Applies the next time the engine starts."
+msgstr "Come il motore originale. Sui canali pieni può arrivare a centinaia di kB/s: su una connessione a consumo spegnilo. Vale dal prossimo avvio del motore."
+
+msgctxt "#30028"
+msgid "Startup"
+msgstr "Avvio"
+
+msgctxt "#30029"
+msgid "When Kodi starts"
+msgstr "Quando si accende Kodi"
+
+msgctxt "#30030"
+msgid "Open the add-on when Kodi starts"
+msgstr "Apri l'addon all'accensione di Kodi"
+
+msgctxt "#30031"
+msgid "Only when Kodi really starts (not when Android brings it back from the background), from the home screen and with nothing playing. Back returns to the home screen."
+msgstr "Solo quando Kodi parte davvero (non quando Android lo riprende dallo sfondo), dalla schermata principale e senza niente in riproduzione. Indietro torna alla schermata principale."
+
+msgctxt "#30032"
+msgid "Page"
+msgstr "Pagina"
+
+msgctxt "#30033"
+msgid "Add-on menu"
+msgstr "Menu dell'addon"
+
+msgctxt "#30034"
+msgid "Favourites"
+msgstr "Preferiti"
+
+msgctxt "#30035"
+msgid "History"
+msgstr "Cronologia"
+
+msgctxt "#30036"
+msgid "Live soccer"
+msgstr "Live soccer"
+
+msgctxt "#30037"
+msgid "Favourites from Telegram"
+msgstr "Preferiti da Telegram"
