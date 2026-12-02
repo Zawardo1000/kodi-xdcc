@@ -485,22 +485,27 @@ def test_riquadro_nella_schermata_del_lettore(svc, watching, monkeypatch):
     monkeypatch.setattr(service.ace, "status", lambda port, cid, timeout=3: asked.append(cid) or {
         "bitrate": 6e6, "uploaded": 1048576, "recovery": {"active_upstreams": 8}, "lag": {"head_pieces": 0}})
     fake_kodi.window["zawardoace.cid:" + A] = "cid-a"
+    fake_kodi.labels["Player.CacheLevel"] = "100"
     play(svc, A)
-    assert asked == ["cid-a"] and fake_kodi.added == {}  # schermata chiusa: solo il grafico raccoglie (ogni 5 s)
+    assert asked == [] and fake_kodi.added == {}  # schermata chiusa: il grafico raccoglie da Kodi, il motore no
     fake_kodi.conditions.add("Window.IsActive(videoosd)")
     play(svc, A, 0.5)
     box = fake_kodi.added[osd.FULLSCREEN_VIDEO][1]
-    assert len(asked) == 2 and "Peer attivi: 8" in box.text and "Arrivo dati: -" in box.text
+    assert asked == ["cid-a"] and "Peer: 8 attivi" in box.text and "100%" in box.text
     play(svc, A, 0.5)
-    assert len(asked) == 2  # al massimo una volta al secondo
+    assert len(asked) == 1  # al massimo una volta al secondo
+    fake_kodi.labels["Player.CacheLevel"] = "40"
     play(svc, A, 1)
-    assert len(asked) == 3 and "Mando ai peer: 0,0 Mbit/s" in box.text
-    play(svc, A, 3)  # 5 s dalla prima colonna: un'altra
-    assert len(svc.arrivals.columns) == 2
+    assert len(asked) == 2 and "Mando ai peer: 0,0 Mbit/s" in box.text and "40%" in box.text
+    fake_kodi.conditions.add("Player.Caching")  # Kodi fermo: la riga in fondo subito
+    play(svc, A, 1)
+    assert fake_kodi.added[osd.FULLSCREEN_VIDEO][-1].text == osd.KODI_WAITING
+    play(svc, A, 3)  # 5 s: la prima colonna, rossa (fermo)
+    assert svc.readiness.columns == [osd.FROZEN]
     play(svc, "")  # fine visione: via
     assert fake_kodi.added[osd.FULLSCREEN_VIDEO] == []
     play(svc, B)
-    assert svc.arrivals.columns == [None]  # un altro canale: grafico nuovo
+    assert svc.readiness.columns == []  # un altro canale: grafico nuovo
 
 
 def test_attesa_dalle_impostazioni(svc):

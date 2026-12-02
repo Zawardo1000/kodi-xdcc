@@ -128,9 +128,8 @@ class Service:
         self.overlay = None  # osd.Overlay: il riquadro nella schermata del lettore
         self.osd_next = 0.0
         self.osd_upload = None  # (canale, byte mandati, quando): per la velocità d'invio
-        self.arrivals = osd.Arrivals()  # il grafico del riquadro, per il canale arrivals_key
-        self.arrivals_key = ""
-        self.arrivals_next = 0.0
+        self.readiness = osd.Readiness()  # il grafico del riquadro, per il video readiness_key
+        self.readiness_key = ""
         self.start_window = startpage.HOME  # la finestra con cui parte Kodi (main: dal suo file delle impostazioni)
         self.service_start = now()  # (non «started»: è il metodo di onAVStarted)
         self.kodi_ready = False
@@ -204,11 +203,10 @@ class Service:
         self.watched = playing
         if playing:
             self.sound_retry = 0.0  # a fine canale si rimettono subito
-            self._sample_arrivals(playing)
+            self._sample_readiness(playing)
             self._show_overlay(playing)
         else:
-            if self.arrivals.columns:  # il prossimo canale riparte con il grafico vuoto
-                self.arrivals, self.arrivals_key, self.arrivals_next = osd.Arrivals(), "", 0.0
+            self.readiness_key = ""  # il prossimo canale riparte con il grafico vuoto
             if self.overlay is not None:
                 self.overlay.clear()
             if not self._opened():  # (con il riquadro in un elif l'audio non si rimetteva più: 02/12, mai pubblicato)
@@ -225,19 +223,18 @@ class Service:
         elif not self.engine.running() and not self._busy() and self.now() >= self.next_update:
             self._run(self._update, False)
 
-    def _sample_arrivals(self, playing):
-        """Una colonna del grafico ogni osd.STEP secondi, anche a riquadro chiuso: aprendolo c'è già la storia."""
-        if self.overlay is None or self.now() < self.arrivals_next:
+    def _kodi_ready(self):
+        """Quanto video ha pronto Kodi (Player.CacheLevel, %) e se è fermo ad aspettare i dati (Player.Caching)."""
+        level = xbmc.getInfoLabel("Player.CacheLevel")
+        return (int(level) if level.isdigit() else None), xbmc.getCondVisibility("Player.Caching")
+
+    def _sample_readiness(self, playing):
+        """Il grafico raccoglie a ogni giro, anche a riquadro chiuso: aprendolo c'è già la storia."""
+        if self.overlay is None:
             return
-        self.arrivals_next = self.now() + osd.STEP
-        content_id = self.home.getProperty(P + "cid:" + playing)
-        if content_id != self.arrivals_key:
-            self.arrivals, self.arrivals_key = osd.Arrivals(), content_id
-        state = ace.status(self.engine.port, content_id, timeout=1) if content_id else {}
-        try:
-            self.arrivals.add(self.now(), state)
-        except (TypeError, ValueError, AttributeError, ZeroDivisionError) as e:  # il grafico non ferma il servizio
-            log(f"grafico: stato del motore non capito: {e!r}", xbmc.LOGWARNING)
+        if playing != self.readiness_key:
+            self.readiness, self.readiness_key = osd.Readiness(), playing
+        self.readiness.add(self.now(), *self._kodi_ready())
 
     def _show_overlay(self, playing):
         """Il riquadro nella schermata del lettore (resources/lib/osd.py): solo mentre è aperta, ogni secondo."""
@@ -255,8 +252,10 @@ class Service:
         if uploaded is not None:
             self.osd_upload = (content_id, uploaded, now)
         try:
-            self.overlay.show(osd.lines(state, rate, self.engine.current() or "", self.arrivals.current()),
-                              self.arrivals.columns, bool(state.get("stalled")))
+            kodi, caching = self._kodi_ready()
+            warning = osd.KODI_WAITING if caching else osd.STALLED if state.get("stalled") else ""
+            self.overlay.show(osd.lines(state, rate, self.engine.current() or "", kodi), self.readiness.columns,
+                              warning)
         except (RuntimeError, TypeError, ValueError, AttributeError, KeyError) as e:  # Kodi senza la finestra del
             log(f"riquadro non mostrato: {e!r}", xbmc.LOGWARNING)  # video, o uno stato del motore strano
 

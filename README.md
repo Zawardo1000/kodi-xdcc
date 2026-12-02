@@ -73,11 +73,12 @@ stesso repository (Add-on video → **Zawardo XDCC Direct**).
 - **All'accensione di Kodi:** nelle impostazioni (Avvio) si può far aprire da solo l'addon su una pagina: menu,
   Preferiti, Cronologia, Live soccer o Preferiti da Telegram. Solo quando Kodi parte davvero, dalla schermata
   principale e senza video; Indietro torna alla schermata principale.
-- **Schermata del lettore:** aprendola (quella con lo stop) compare in alto a destra un riquadro con peer attivi,
-  velocità, quanto si è dietro la diretta, quanto si manda ai peer e quante volte il motore ha cambiato peer, e sotto
-  il grafico degli ultimi 5 minuti: una colonna ogni 5 secondi con quanto arriva rispetto a quanto produce la diretta
-  (100% = al passo; media di 30 secondi). Se il motore resta senza dati più di 10 secondi lo dice una riga arancione
-  in fondo.
+- **Schermata del lettore:** aprendola (quella con lo stop) compare in alto a destra un riquadro in tempo reale:
+  quanto video ha pronto Kodi (100% = circa 8 secondi; 0% = video fermo), da quanti secondi il motore non gli manda
+  dati, velocità, quanto si è dietro i peer, peer attivi e cambiati, quanto si manda ai peer. Sotto, il grafico degli
+  ultimi 5 minuti con il minimo di video pronto in Kodi ogni 5 secondi, in rosso a tutta altezza dove il video si è
+  fermato; «Video fermo: Kodi aspetta i dati» compare in fondo nell'istante del blocco. Non si misura rispetto alla
+  punta dei peer: se restano indietro tutti insieme direbbe «in punta» con lo stream piantato.
 - **Manda ai peer:** come il motore originale, il motore manda i pezzi che ha anche ai peer da cui scarica (Outpace
   1.5.0); sui canali pieni sono centinaia di kB/s, quindi su una connessione a consumo si spegne nelle impostazioni.
 - **Peer:** 16 insieme (impostazione, fino a 32; Outpace da solo ne usa 4).
