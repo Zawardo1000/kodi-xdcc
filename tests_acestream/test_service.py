@@ -487,25 +487,24 @@ def test_riquadro_nella_schermata_del_lettore(svc, watching, monkeypatch):
     fake_kodi.window["zawardoace.cid:" + A] = "cid-a"
     fake_kodi.labels["Player.CacheLevel"] = "100"
     play(svc, A)
-    assert asked == [] and fake_kodi.added == {}  # schermata chiusa: il grafico raccoglie da Kodi, il motore no
+    assert asked == ["cid-a"] and fake_kodi.added == {}  # schermata chiusa: il grafico raccoglie, il riquadro no
     fake_kodi.conditions.add("Window.IsActive(videoosd)")
     play(svc, A, 0.5)
-    box = fake_kodi.added[osd.FULLSCREEN_VIDEO][1]
-    assert asked == ["cid-a"] and "Peer: 8 attivi" in box.text and "100%" in box.text
+    assert asked == ["cid-a"]  # al massimo una volta al secondo
     play(svc, A, 0.5)
-    assert len(asked) == 1  # al massimo una volta al secondo
+    box = fake_kodi.added[osd.FULLSCREEN_VIDEO][1]
+    assert len(asked) == 2 and "Peer: 8 attivi" in box.text and "100%" in box.text
     fake_kodi.labels["Player.CacheLevel"] = "40"
     play(svc, A, 1)
-    assert len(asked) == 2 and "Mando ai peer: 0,0 Mbit/s" in box.text and "40%" in box.text
+    assert len(asked) == 3 and "Mando ai peer: 0,0 Mbit/s" in box.text and "40%" in box.text
     fake_kodi.conditions.add("Player.Caching")  # Kodi fermo: la riga in fondo subito
     play(svc, A, 1)
     assert fake_kodi.added[osd.FULLSCREEN_VIDEO][-1].text == osd.KODI_WAITING
-    play(svc, A, 3)  # 5 s: la prima colonna, rossa (fermo)
-    assert svc.readiness.columns == [osd.FROZEN]
+    assert [kodi for _, kodi in svc.flow.columns] == [100, 100, 40, osd.FROZEN]  # una colonna al secondo
     play(svc, "")  # fine visione: via
     assert fake_kodi.added[osd.FULLSCREEN_VIDEO] == []
     play(svc, B)
-    assert svc.readiness.columns == []  # un altro canale: grafico nuovo
+    assert svc.flow.columns == [(None, osd.FROZEN)]  # un altro canale: grafico nuovo
 
 
 def test_attesa_dalle_impostazioni(svc):
@@ -565,3 +564,12 @@ def test_pronto_comunque_dopo_un_po(svc):
     svc.clock.t += 31
     step(svc)
     assert svc.kodi_ready
+
+
+def test_porta_sul_router_dalle_impostazioni(svc):
+    ask(svc)
+    assert svc.engine.port_mapping is False  # di serie spenta
+    svc.engine.on = False
+    fake_kodi.settings["upnp"] = "true"
+    ask(svc, "r2")
+    assert svc.engine.port_mapping is True

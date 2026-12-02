@@ -76,11 +76,17 @@ stesso repository (Add-on video → **Zawardo XDCC Direct**).
 - **Schermata del lettore:** aprendola (quella con lo stop) compare in alto a destra un riquadro in tempo reale:
   quanto video ha pronto Kodi (100% = circa 8 secondi; 0% = video fermo), da quanti secondi il motore non gli manda
   dati, velocità, quanto si è dietro i peer, peer attivi e cambiati, quanto si manda ai peer. Sotto, il grafico degli
-  ultimi 5 minuti con il minimo di video pronto in Kodi ogni 5 secondi, in rosso a tutta altezza dove il video si è
-  fermato; «Video fermo: Kodi aspetta i dati» compare in fondo nell'istante del blocco. Non si misura rispetto alla
-  punta dei peer: se restano indietro tutti insieme direbbe «in punta» con lo stream piantato.
+  ultimi 30 secondi, una colonna al secondo: l'altezza è quanto arriva rispetto alla diretta (0-200%, media di 10 s:
+  sopra la riga del 100% si accumula, sotto si perde), il colore quanto video ha pronto Kodi in quel secondo, e una
+  fascia rossa dietro la colonna dice che il video era fermo; «Video fermo: Kodi aspetta i dati» compare in fondo
+  nell'istante del blocco.
 - **Manda ai peer:** come il motore originale, il motore manda i pezzi che ha anche ai peer da cui scarica (Outpace
   1.5.0); sui canali pieni sono centinaia di kB/s, quindi su una connessione a consumo si spegne nelle impostazioni.
+- **Porta sul router (UPnP / NAT-PMP):** spenta di serie. Per chi ha UPnP acceso sul router: il motore chiede di aprire
+  la sua porta P2P (TCP 8631), si collegano anche i peer che non si potrebbero raggiungere e il motore può scaricare
+  anche da loro (OUTPACE_ENABLE_PORT_MAPPING + OUTPACE_ADOPT_INBOUND). La porta si chiude quando il motore si spegne.
+  Provato sulla Xiaomi con un router Asus (WAN → Connessione a Internet → UPnP): porta aperta subito, «raggiungibile»
+  dopo 2 minuti con 50 peer in entrata; si manda molto di più (circa 1 Mbit/s su Sky Sports).
 - **Peer:** 16 insieme (impostazione, fino a 32; Outpace da solo ne usa 4).
 - **Canale chiuso da solo:** se Kodi resta 20 secondi senza dati chiude lo stream (prova a riprenderlo dal punto in
   cui era, e su una diretta non si può). Un canale partito che si chiude così, senza lo stop, si riapre subito con la

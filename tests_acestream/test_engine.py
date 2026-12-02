@@ -349,6 +349,7 @@ def test_peer_e_log_precedente(tmp_path):
     assert "OUTPACE_STALE_UPSTREAM_TIMEOUT_MS" not in env  # quella di serie (12 s): con 6 il motore girava a vuoto
     assert env["OUTPACE_PREBUFFER_TIMEOUT_MS"] == "8000" and "OUTPACE_PREBUFFER_MS" not in env  # posizione invariata
     assert env["OUTPACE_HLS_AS_TS"] == "true" and env["OUTPACE_ENABLE_SEEDING"] == "true"
+    assert env["OUTPACE_ENABLE_PORT_MAPPING"] == "0" and env["OUTPACE_ADOPT_INBOUND"] == "0"  # UPnP spento di serie
     old = os.path.join(os.path.dirname(lab.engine.log_path), "motore.old.log")
     assert open(old, "rb").read() == b"visione di prima\n"  # il log della volta prima resta
     assert engine.Engine("x", "y", system="linux").peers == 16  # di serie 16 (Outpace da solo ne usa 4)
@@ -356,6 +357,12 @@ def test_peer_e_log_precedente(tmp_path):
     lab.engine.seeding = False  # «Manda ai peer» spento
     lab.engine.start(6888)
     assert lab.procs[-1].kwargs["env"]["OUTPACE_ENABLE_SEEDING"] == "false"
+    lab.engine.stop()
+    lab.engine.port_mapping = True  # «Apri la porta sul router»: la mappa e scarica anche da chi si collega a noi
+    lab.engine.start(6888)
+    env = lab.procs[-1].kwargs["env"]
+    assert env["OUTPACE_ENABLE_PORT_MAPPING"] == "1" and env["OUTPACE_ADOPT_INBOUND"] == "1"
+    assert env["OUTPACE_PEER_LISTEN"] == "0.0.0.0:8631"
 
 
 def test_avvio_e_arresto(tmp_path):

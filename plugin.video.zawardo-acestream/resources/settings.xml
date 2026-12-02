@@ -113,6 +113,11 @@
                     <default>true</default>
                     <control type="toggle"/>
                 </setting>
+                <setting id="upnp" type="boolean" label="30038" help="30039">
+                    <level>0</level>
+                    <default>false</default>
+                    <control type="toggle"/>
+                </setting>
                 <setting id="aggiorna" type="action" label="30004">
                     <level>0</level>
                     <data>RunPlugin(plugin://plugin.video.zawardo-acestream/?azione=motore)</data>

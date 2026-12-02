@@ -64,7 +64,7 @@
         </assets>
     </extension>
 </addon>
-<addon id="plugin.video.zawardo-acestream" name="Zawardo AceStream" version="0.6.1" provider-name="zawardo">
+<addon id="plugin.video.zawardo-acestream" name="Zawardo AceStream" version="0.6.2" provider-name="zawardo">
     <requires>
         <import addon="xbmc.python" version="3.0.1"/>
         <import addon="script.module.certifi" optional="true"/>
@@ -80,7 +80,8 @@
         <description lang="en_GB">Favourites, history and import of Ace Stream links from a page, an M3U list or text. The engine is Outpace (open source, AGPL-3.0): the add-on downloads it from GitHub with checksum verification, keeps it up to date, runs it only while watching and stops it right after. Android, Linux and Windows.</description>
         <platform>android linux windows</platform>
         <license>Uso privato</license>
-        <news>0.6.1: il riquadro dice quello che succede davvero, in tempo reale: quanto video ha pronto Kodi, da quanto non arrivano dati, e il grafico mostra la scorta di Kodi con i momenti in cui il video si è fermato (colonne rosse); «Video fermo» in fondo appena Kodi si ferma. Prima misurava tutto rispetto ai peer, e poteva dire che andava bene con lo stream piantato.
+        <news>0.6.2: il grafico del riquadro mostra gli ultimi 30 secondi, una colonna al secondo: l'altezza è quanto arriva rispetto alla diretta (0-200%: sopra il 100% si accumula, sotto si perde), il colore quanto video ha pronto Kodi, e una fascia rossa dice quando il video era fermo. Nuova impostazione «Apri la porta sul router (UPnP / NAT-PMP)», spenta di serie: per chi ha UPnP acceso sul router, più peer si collegano e il motore scarica anche da loro (ma manda di più).
+0.6.1: il riquadro dice quello che succede davvero, in tempo reale: quanto video ha pronto Kodi, da quanto non arrivano dati, e il grafico mostra la scorta di Kodi con i momenti in cui il video si è fermato (colonne rosse); «Video fermo» in fondo appena Kodi si ferma. Prima misurava tutto rispetto ai peer, e poteva dire che andava bene con lo stream piantato.
 0.6.0: nella schermata del lettore (quella con lo stop) un riquadro con peer, velocità, quanto si è dietro la diretta, quanto si manda ai peer e il grafico degli ultimi 5 minuti (quanto arriva rispetto alla diretta); si può far aprire l'addon all'accensione di Kodi su una pagina scelta (Preferiti, Cronologia, Live soccer...); partenza più rapida: il video parte al più 8 secondi dopo i primi dati (la riserva continua ad arrivare mentre si guarda); il motore nuovo si cerca a ogni avvio di Kodi e ogni 6 ore; «Manda ai peer» si può spegnere (connessioni a consumo); i canali HLS del catalogo arrivano come TS; una trasmissione finita non si riapre più.
 0.5.6: si può provare un motore compilato a mano prima che esca in una release; «Aggiorna il motore» rimette quello ufficiale.
 0.5.5: il motore non si spegne più mentre Kodi sta ancora aprendo un canale (se ci metteva più di 30 secondi, il canale non partiva).

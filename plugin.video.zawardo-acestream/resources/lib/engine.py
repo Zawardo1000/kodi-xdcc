@@ -238,6 +238,8 @@ class Engine:
         self.peers = DEFAULT_PEERS
         self.seeding = True  # manda ai peer i pezzi che ha (OUTPACE_ENABLE_SEEDING; dalla 1.5.0 anche a quelli da cui
         # scarica: centinaia di kB/s sui canali pieni)
+        self.port_mapping = False  # apre la porta P2P sul router (UPnP-IGD, poi NAT-PMP) e scarica anche dai peer che
+        # si collegano a noi: OUTPACE_ENABLE_PORT_MAPPING + OUTPACE_ADOPT_INBOUND (di serie a quelli solo si manda)
         self._abi = abi
         self.proc = None
         self.port = None
@@ -386,6 +388,8 @@ class Engine:
                     OUTPACE_MAX_PARALLEL_CONNECT=str(max(12, self.peers * 3)),  # dopo un blocco: peer nuovi prima
                     OUTPACE_PREBUFFER_TIMEOUT_MS=str(PREBUFFER_DEADLINE_MS),
                     OUTPACE_ENABLE_SEEDING="true" if self.seeding else "false",
+                    OUTPACE_ENABLE_PORT_MAPPING="1" if self.port_mapping else "0",
+                    OUTPACE_ADOPT_INBOUND="1" if self.port_mapping else "0",
                     OUTPACE_HLS_AS_TS="true")  # i canali che nel catalogo sono HLS: come TS, quello che diciamo a Kodi
     # L'attesa prima di buttare via tutti i peer (OUTPACE_STALE_UPSTREAM_TIMEOUT_MS) resta quella di serie, 12 s: con 6
     # (0.4.0-0.5.1) il motore ripartiva da 1-4 peer, dopo 6 s li buttava di nuovo e così via (11 volte in 88 s sulla

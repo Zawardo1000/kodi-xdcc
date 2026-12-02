@@ -151,3 +151,11 @@ msgstr ""
 msgctxt "#30037"
 msgid "Favourites from Telegram"
 msgstr ""
+
+msgctxt "#30038"
+msgid "Open the port on the router (UPnP / NAT-PMP)"
+msgstr ""
+
+msgctxt "#30039"
+msgid "Only if UPnP is on in the router. The engine asks the router to open its P2P port (TCP 8631): peers that cannot be reached can then connect to you, and the engine also downloads from them. The port is closed when the engine stops. Applies the next time the engine starts."
+msgstr ""
