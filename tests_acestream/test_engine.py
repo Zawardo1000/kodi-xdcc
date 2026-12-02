@@ -473,3 +473,45 @@ def test_motore_rimasto_acceso_da_prima(tmp_path):
         for proc in (ours, other):
             proc.kill()
             proc.wait()
+
+
+def test_connessione_al_primo_indirizzo_che_risponde(monkeypatch):
+    """livetv.sx ha due indirizzi e uno non risponde: si prova tutti insieme, vince quello vivo, subito."""
+    import socket
+    server = socket.socket()
+    server.bind(("127.0.0.1", 0))
+    server.listen(4)
+    port = server.getsockname()[1]
+    real = socket.getaddrinfo
+
+    def two_addresses(host, port_, *a, **k):
+        if host == "due.test":  # prima uno che non risponde (TEST-NET-1), poi quello vivo
+            return [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("192.0.2.1", port_)),
+                    (socket.AF_INET, socket.SOCK_STREAM, 6, "", ("127.0.0.1", port_))]
+        return real(host, port_, *a, **k)
+
+    monkeypatch.setattr(socket, "getaddrinfo", two_addresses)
+    started = time.monotonic()
+    sock = engine.race_connect(("due.test", port), timeout=15)
+    try:
+        assert sock.getpeername() == ("127.0.0.1", port) and time.monotonic() - started < 3
+        assert sock.gettimeout() == 15  # poi il timeout normale per leggere
+    finally:
+        sock.close()
+        server.close()
+
+
+def test_connessione_nessun_indirizzo_risponde(monkeypatch):
+    import socket
+    closed = socket.socket()
+    closed.bind(("127.0.0.1", 0))
+    port = closed.getsockname()[1]
+    closed.close()  # nessuno in ascolto: rifiutata subito
+    monkeypatch.setattr(socket, "getaddrinfo", lambda host, port_, *a, **k: [
+        (socket.AF_INET, socket.SOCK_STREAM, 6, "", ("127.0.0.1", port_))] * 2)
+    with pytest.raises(OSError):
+        engine.race_connect(("due.test", port), timeout=3)
+
+
+def test_contesto_tls_uno_per_processo():
+    assert engine._context() is engine._context()

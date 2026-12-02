@@ -58,6 +58,9 @@ def parse_matches(page, day, month):
         link = _EVENT_LINK.search(cell)
         if link:
             path, key, name = link.group(1), link.group(2), _text(link.group(3))
+            final = re.search(r'"(/[a-z]+/eventinfo/' + key + r'_[^"/_][^"/]*/)"', page)
+            if final:  # l'indirizzo definitivo (con il nome): quello con «__» passa da un redirect 301, una
+                path = final.group(1)  # connessione in più
         else:
             plain = _EVENT_TEXT.search(cell)
             if not plain:

@@ -29,12 +29,15 @@ senza app esterne: su Android, Linux (anche LibreELEC/CoreELEC) e Windows.
 Funzioni bloccanti: dal servizio, in un suo thread.
 """
 
+import errno
 import hashlib
+import http.client
 import io
 import json
 import os
 import platform
 import re
+import selectors
 import shutil
 import signal
 import socket
@@ -167,12 +170,87 @@ def free_port(preferred, host="127.0.0.1", tries=_PORT_TRIES, avoid=()):
     raise EngineError(f"nessuna porta libera tra {preferred} e {preferred + tries - 1}")
 
 
+_CONTEXT = []  # il contesto TLS di questo processo
+
+
 def _context():
-    try:
-        import certifi
-        return ssl.create_default_context(cafile=certifi.where())
-    except Exception:
-        return ssl.create_default_context()
+    """Il contesto TLS, uno per processo. I certificati del sistema se Python li trova (Kodi su Android e Windows,
+    Linux), se no quelli di certifi: prima certifi a ogni connessione, 0,4 s per rileggerne 140 sulla Xiaomi (0,06
+    così)."""
+    if not _CONTEXT:
+        paths = ssl.get_default_verify_paths()
+        if sys.platform == "win32" or paths.cafile or paths.capath:
+            _CONTEXT.append(ssl.create_default_context())
+        else:
+            try:
+                import certifi
+                _CONTEXT.append(ssl.create_default_context(cafile=certifi.where()))
+            except Exception:
+                _CONTEXT.append(ssl.create_default_context())
+    return _CONTEXT[0]
+
+
+def race_connect(address, timeout=socket._GLOBAL_DEFAULT_TIMEOUT, source_address=None):
+    """Connessione TCP a tutti gli indirizzi del nome insieme: si tiene il primo che risponde e gli altri si chiudono
+    (come i browser). socket.create_connection li prova uno alla volta, ognuno per tutto il timeout: livetv.sx ha due
+    indirizzi e uno non risponde (31.58.210.186, 02/12), e una pagina poteva aspettare 15 s, 30 con un redirect."""
+    host, port = address
+    infos = socket.getaddrinfo(host, port, 0, socket.SOCK_STREAM)
+    if len(infos) < 2:
+        return socket.create_connection(address, timeout, source_address)
+    wait = None if timeout is socket._GLOBAL_DEFAULT_TIMEOUT else timeout
+    deadline = None if wait is None else time.monotonic() + wait
+    error = None
+    with selectors.DefaultSelector() as selector:
+        try:
+            for family, kind, proto, _, addr in infos:
+                sock = socket.socket(family, kind, proto)
+                sock.setblocking(False)
+                try:
+                    if source_address:
+                        sock.bind(source_address)
+                    code = sock.connect_ex(addr)
+                except OSError as e:
+                    sock.close()
+                    error = e
+                    continue
+                if code not in (0, errno.EINPROGRESS, errno.EWOULDBLOCK, errno.EALREADY):
+                    sock.close()
+                    error = OSError(code, os.strerror(code))
+                    continue
+                selector.register(sock, selectors.EVENT_WRITE)
+            while selector.get_map():
+                left = None if deadline is None else deadline - time.monotonic()
+                if left is not None and left <= 0:
+                    break
+                for key, _ in selector.select(left):
+                    sock = key.fileobj
+                    selector.unregister(sock)
+                    code = sock.getsockopt(socket.SOL_SOCKET, socket.SO_ERROR)
+                    if code:
+                        sock.close()
+                        error = OSError(code, os.strerror(code))
+                        continue
+                    sock.setblocking(True)
+                    sock.settimeout(wait)
+                    return sock
+        finally:
+            for key in list(selector.get_map().values()):
+                key.fileobj.close()
+    raise error or socket.timeout("timed out")
+
+
+class _RacingHTTPSConnection(http.client.HTTPSConnection):
+    """HTTPS con race_connect al posto di socket.create_connection."""
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self._create_connection = race_connect
+
+
+class _RacingHTTPSHandler(urllib.request.HTTPSHandler):
+    def https_open(self, req):
+        return self.do_open(_RacingHTTPSConnection, req, context=self._context)
 
 
 def open_url(url, accept=None, progress=None, timeout=30):
@@ -181,7 +259,8 @@ def open_url(url, accept=None, progress=None, timeout=30):
     if accept:
         headers["Accept"] = accept
     request = urllib.request.Request(url, headers=headers)
-    with urllib.request.urlopen(request, timeout=timeout, context=_context()) as response:
+    opener = urllib.request.build_opener(_RacingHTTPSHandler(context=_context()))
+    with opener.open(request, timeout=timeout) as response:
         total = int(response.headers.get("Content-Length") or 0)
         data = bytearray()
         while True:

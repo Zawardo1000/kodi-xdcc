@@ -87,3 +87,12 @@ def test_competizione_non_letta_nel_log():
     matches, failed = livetv.today_matches("https://livetv.sx", fetch, 2, 12, log=logs.append)
     assert failed == ["Serie A"] and logs == ["Serie A: AttributeError(\"module 'resources.lib.engine' has no "
                                               "attribute 'open_url'\")"]
+
+
+def test_indirizzo_definitivo_della_partita():
+    """Nella casella c'è /eventinfo/<id>__/, che passa da un redirect 301; altrove nella pagina c'è quello col nome:
+    si usa quello, una connessione sola (02/12, Premier League)."""
+    page = PAGE + '<a href="/enx/eventinfo/677027029_roma_monza/">x</a>'
+    found = livetv.parse_matches(page, 29, 11)
+    assert found[0]["pagina"] == "/enx/eventinfo/677027029_roma_monza/"
+    assert found[1]["pagina"] == "/enx/eventinfo/677000001__/"  # senza l'altro, quello che c'è

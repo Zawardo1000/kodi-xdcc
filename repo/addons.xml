@@ -64,7 +64,7 @@
         </assets>
     </extension>
 </addon>
-<addon id="plugin.video.zawardo-acestream" name="Zawardo AceStream" version="0.6.5" provider-name="zawardo">
+<addon id="plugin.video.zawardo-acestream" name="Zawardo AceStream" version="0.6.6" provider-name="zawardo">
     <requires>
         <import addon="xbmc.python" version="3.0.1"/>
         <import addon="script.module.certifi" optional="true"/>
@@ -80,7 +80,8 @@
         <description lang="en_GB">Favourites, history and import of Ace Stream links from a page, an M3U list or text. The engine is Outpace (open source, AGPL-3.0): the add-on downloads it from GitHub with checksum verification, keeps it up to date, runs it only while watching and stops it right after. Android, Linux and Windows.</description>
         <platform>android linux windows</platform>
         <license>Uso privato</license>
-        <news>0.6.5: Live soccer trova di nuovo le partite (nella 0.6.4 diceva «Oggi nessuna partita»: le competizioni si leggono insieme e il caricamento ritardato del motore non reggeva più letture contemporanee); se una competizione non si legge, il motivo finisce nel log.
+        <news>0.6.6: le pagine delle partite di Live soccer si aprono in circa 2 secondi invece di 15-30 a volte: LiveTV ha due server e uno non risponde, e l'addon aspettava 15 secondi prima di provare l'altro (ora li prova insieme e tiene il primo che risponde); in più niente redirect per ogni partita e i certificati non si rileggono a ogni connessione.
+0.6.5: Live soccer trova di nuovo le partite (nella 0.6.4 diceva «Oggi nessuna partita»: le competizioni si leggono insieme e il caricamento ritardato del motore non reggeva più letture contemporanee); se una competizione non si legge, il motivo finisce nel log.
 0.6.4: il motore parte anche sui box con Android vecchio (fino ad Android 9: «This is /system/bin/linker…»); le liste si aprono più in fretta (l'addon non carica il motore per mostrarle) e i link di una partita di Live soccer non si riscaricano per 5 minuti, così tornando da un canale la lista è subito lì.
 0.6.3: un canale che non sta trasmettendo (i peer hanno solo gli ultimi pezzi: pimpletv fuori dagli eventi, i link di LiveTV prima della partita) lo si dice, anche quando Kodi rinuncia ad aprirlo, e non si riapre più a vuoto; il primo canale dopo l'avvio di Kodi non aspetta più 30 secondi se si entra subito nell'addon.
 0.6.2: il grafico del riquadro mostra gli ultimi 30 secondi, una colonna al secondo: l'altezza è quanto arriva rispetto alla diretta (0-200%: sopra il 100% si accumula, sotto si perde), il colore quanto video ha pronto Kodi, e una fascia rossa dice quando il video era fermo. Nuova impostazione «Apri la porta sul router (UPnP / NAT-PMP)», spenta di serie: per chi ha UPnP acceso sul router, più peer si collegano e il motore scarica anche da loro (ma manda di più).
