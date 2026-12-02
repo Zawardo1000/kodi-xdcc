@@ -101,7 +101,7 @@
         </assets>
     </extension>
 </addon>
-<addon id="service.hwfix" name="HW Decode Fix" version="1.0.2" provider-name="zawardo">
+<addon id="service.hwfix" name="HW Decode Fix" version="1.0.3" provider-name="zawardo">
     <requires>
         <import addon="xbmc.python" version="3.0.1"/>
         <import addon="script.module.certifi" optional="true"/>
@@ -115,7 +115,8 @@
         <assets>
             <icon>resources/icon.png</icon>
         </assets>
-        <news>1.0.2: niente più crash quando il decoder hardware muore: seek (mette il decoder in sicurezza), stop e riapertura della versione corretta; l'hardware si riaccende anche se Kodi non ha salvato le impostazioni.
+        <news>1.0.3: niente più crash di Kodi all'avvio con SIGILL in _armv7_tick (OpenSSL dentro Kodi leggeva il contatore del processore, che la TV a volte vieta): il servizio spegne quella lettura appena parte.
+1.0.2: niente più crash quando il decoder hardware muore: seek (mette il decoder in sicurezza), stop e riapertura della versione corretta; l'hardware si riaccende anche se Kodi non ha salvato le impostazioni.
 1.0.1: corretto un errore nel log del proxy (innocuo per la riproduzione); aggiunta icona.
 1.0.0: prima versione: proxy con correzioni DivX e timing H.264, aggancio a s4me, ripresa dopo crash, fallback software con ripristino.</news>
     </extension>

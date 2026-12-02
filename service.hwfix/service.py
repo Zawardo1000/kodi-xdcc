@@ -1,4 +1,6 @@
-"""service.hwfix: proxy che corregge i video per il decoder della TV + aggancio a s4me + fallback software sicuro."""
+"""service.hwfix: proxy che corregge i video per il decoder della TV + aggancio a s4me + fallback software sicuro.
+Per primo spegne in OpenSSL dentro Kodi la lettura del contatore che lo fa morire (SIGILL, resources/lib/
+hwfix_openssl.py)."""
 import json
 import os
 import re
@@ -13,6 +15,9 @@ import xbmcvfs
 
 ADDON = xbmcaddon.Addon()
 sys.path.insert(0, xbmcvfs.translatePath(os.path.join(ADDON.getAddonInfo("path"), "resources", "lib")))
+if __name__ == "__main__":  # prima di tutto il resto: all'avvio di Kodi le connessioni HTTPS sono tante
+    from hwfix_openssl import disable_tick  # noqa: E402
+    disable_tick(lambda msg: xbmc.log("[service.hwfix] %s" % msg, xbmc.LOGINFO))
 from hwfix_proxy import Proxy, is_proxied, wrap_any  # noqa: E402
 
 PROFILE = xbmcvfs.translatePath(ADDON.getAddonInfo("profile"))
