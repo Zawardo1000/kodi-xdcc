@@ -49,10 +49,9 @@ import xbmcaddon
 import xbmcgui
 import xbmcvfs
 
-_KODI_READY = False  # la pagina all'avvio ha visto Kodi pronto (Service._ready)
 if __name__ == "__main__":  # in Kodi: la pagina all'avvio prima di caricare il resto (quasi 4 s sulla Xiaomi)
     from resources.lib import startpage as _startpage
-    _KODI_READY = _startpage.run(xbmc, xbmcaddon, xbmcgui, xbmcvfs)
+    _startpage.run(xbmc, xbmcaddon, xbmcgui, xbmcvfs)
 
 import json  # noqa: E402 (dopo la pagina all'avvio)
 import os  # noqa: E402
@@ -61,7 +60,7 @@ import threading  # noqa: E402
 import time  # noqa: E402
 from urllib.parse import urlencode  # noqa: E402
 
-from resources.lib import ace, audio, engine, osd, startpage  # noqa: E402
+from resources.lib import ace, audio, engine, osd  # noqa: E402
 
 ADDON_ID = "plugin.video.zawardo-acestream"
 TITLE = "Zawardo AceStream"
@@ -75,7 +74,19 @@ _AUDIO_RETRY = 60  # secondi: impostazioni audio non rimesse (Kodi non risponde)
 _AUDIO_RECHECK = 60  # secondi: rimesse, ma Kodi non le ha ancora salvate nel suo file; si ricontrolla fra tanto
 _RESTART_MAX = 3  # riaperture di un canale che si chiude da solo...
 _RESTART_WINDOW = 600  # ...in tanti secondi; poi lo si dice e basta
-_READY_WAIT = 30  # secondi dall'avvio del servizio: Kodi pronto comunque (vedi Service._ready)
+_STUCK_HEAD = 25  # secondi di punta ferma (con il gruppo dei peer già rifatto): il canale non trasmette
+
+
+NOT_BROADCASTING = "{name}: non sta trasmettendo (nessun pezzo nuovo), riprova più tardi"  # corto: la notifica
+
+
+def not_started_message(name, state):
+    """Il messaggio per un canale passato a Kodi che non è partito. Se il motore ha dovuto rifare il gruppo dei peer
+    perché non arrivavano pezzi nuovi (stale_teardowns), quasi sempre il canale non sta trasmettendo: i peer hanno solo
+    gli ultimi pezzi (pimpletv sulla Xiaomi, 02/12: tutti fermi allo stesso pezzo per 80 s)."""
+    if ((state.get("recovery") or {}).get("stale_teardowns") or 0) > 0 or state.get("phase") == "ended":
+        return NOT_BROADCASTING.format(name=name)
+    return f"{name}: Kodi non l'ha fatto partire, riprova"
 
 
 def log(text, level=xbmc.LOGINFO):
@@ -120,6 +131,9 @@ class Service:
         self.next_update = now() + _FIRST_UPDATE
         self.player = None
         self.stopper = None  # la richiesta di fermare lo stream nel motore (in un thread: non blocca Kodi)
+        self.reporter = None  # l'avviso di un canale non partito, con lo stato del motore (in un thread)
+        self.opening = ("", {})  # (stream, ultimo stato del motore) mentre Kodi lo apre: se non parte, il perché
+        self.opening_next = 0.0
         self.watched = ""  # il nostro video che Kodi stava riproducendo al giro prima
         self.channel = None  # il nostro canale partito: {"url", "id", "nome"}
         self.last_file = ""  # l'ultimo video (nostro o no) visto riprodurre
@@ -130,9 +144,7 @@ class Service:
         self.osd_upload = None  # (canale, byte mandati, quando): per la velocità d'invio
         self.flow = osd.Flow()  # il grafico del riquadro, per il video flow_key
         self.flow_key = ""
-        self.start_window = startpage.HOME  # la finestra con cui parte Kodi (main: dal suo file delle impostazioni)
-        self.service_start = now()  # (non «started»: è il metodo di onAVStarted)
-        self.kodi_ready = False
+        self.flow_state = {}  # l'ultimo stato del motore letto per il grafico
 
     # ---- stato per l'addon ----
 
@@ -156,21 +168,8 @@ class Service:
     def port_mapping(self):
         return xbmcaddon.Addon(ADDON_ID).getSetting("upnp") == "true"
 
-    def _ready(self):
-        """Kodi avvia i servizi poco prima di avere il suo JSON-RPC pronto (chiamarlo troppo presto è uno dei crash
-        della Xiaomi): si comincia quando è aperta la finestra con cui parte Kodi (o la pagina all'avvio l'ha vista
-        aperta), o dopo _READY_WAIT secondi (Kodi aperto da un'altra app su un video)."""
-        if not self.kodi_ready:
-            self.kodi_ready = (xbmc.getCondVisibility(f"Window.IsActive({self.start_window})")
-                               or self.now() - self.service_start > _READY_WAIT)
-            if self.kodi_ready:
-                log(f"Kodi pronto dopo {self.now() - self.service_start:.1f} s")
-        return self.kodi_ready
-
     def poll(self):
         """Un giro del ciclo del servizio (ogni mezzo secondo)."""
-        if not self._ready():
-            return
         request = self.home.getProperty(P + "richiesta")
         if request and request != self.handled and not self._busy():
             self.handled = request
@@ -195,6 +194,11 @@ class Service:
             self._not_started(opened)
         elif opened:  # Kodi lo sta aprendo (il motore può trattenere i dati fino a 30 s per la riserva): il motore
             self.last_use = self.now()  # resta acceso; prima lo spegneva dopo l'attesa (30/11, BT Sport sulla Xiaomi)
+            if self.now() >= self.opening_next:  # lo stato del motore intanto, ogni secondo: quando Kodi rinuncia la
+                self.opening_next = self.now() + 1  # sessione nel motore può essere già chiusa (Eleven 1 BE, 02/12)
+                state = self._native_status(opened)
+                if state:
+                    self.opening = (opened.get("url", ""), state)
         current = self._current_file()
         if current:
             self.last_file = current
@@ -243,6 +247,7 @@ class Service:
         content_id = self.home.getProperty(P + "cid:" + playing)
         state = ace.status(self.engine.port, content_id, timeout=1) if content_id else {}
         kodi, caching = self._kodi_ready()
+        self.flow_state = state
         try:
             self.flow.add(now, state, kodi, caching)
         except (TypeError, ValueError, AttributeError, ZeroDivisionError) as e:  # il grafico non ferma il servizio
@@ -399,36 +404,60 @@ class Service:
         if content_id:
             self.channel = {"url": opened["url"], "id": content_id, "nome": opened.get("nome") or ""}
 
-    def _not_started(self, opened):
+    def _native_status(self, opened):
+        """Lo stato del motore per lo stream passato a Kodi (ace.status), {} se non si sa."""
+        url = opened.get("url", "")
+        content_id = self.home.getProperty(P + "cid:" + url) if url else ""
+        return ace.status(self.engine.port, content_id, timeout=1) if content_id and self.engine.port else {}
+
+    def _not_started(self, opened, native=None):
         """Lo stream passato a Kodi non è partito: lo si dice, e si scrive nel log com'era il motore."""
         self.home.clearProperty(P + "aperto")
         name = opened.get("nome") or "Lo stream"
-        xbmcgui.Dialog().notification(TITLE, f"{name}: Kodi non l'ha fatto partire, riprova",
-                                      xbmcgui.NOTIFICATION_ERROR, 8000)
+        url = opened.get("url", "")
+        seen = self.opening[1] if self.opening[0] == url else {}  # letto mentre Kodi lo apriva
+        self.opening = ("", {})
 
-        def report(stat_url=opened.get("stat", ""), url=opened.get("url", "")):
+        def report(stat_url=opened.get("stat", ""), native=native):
+            if not native:  # (dal giro del servizio la diretta nel motore c'è ancora; se no l'ultimo stato visto)
+                native = self._native_status(opened) or seen
+            xbmcgui.Dialog().notification(TITLE, not_started_message(name, native), xbmcgui.NOTIFICATION_ERROR, 8000)
             try:
                 state = ace.stat(stat_url) if stat_url else {}
             except ace.AceError as e:
                 state = {"errore": str(e)}
-            log(f"{name}: passato a Kodi ma non partito ({url}); motore: {state}", xbmc.LOGWARNING)
+            log(f"{name}: passato a Kodi ma non partito ({url}); motore: {state} {native.get('recovery')}",
+                xbmc.LOGWARNING)
 
-        threading.Thread(target=report, daemon=True).start()
+        self.reporter = threading.Thread(target=report, daemon=True)  # (lo stato del motore senza bloccare Kodi)
+        self.reporter.start()
 
     def playback_ended(self, by_itself=False):
         """Avviso di fine visione (anche non nostra; arriva quando Kodi ha già chiuso il lettore): se il giro del
         servizio non l'ha già fatto, lo stream si ferma nel motore; il motore dopo l'attesa. by_itself: non è stato
         uno stop (dell'utente o di un altro video), Kodi l'ha chiuso da solo: un nostro canale partito si riapre."""
+        opened = self._opened()
+        native = self._native_status(opened) if opened else {}  # prima di chiudere la diretta nel motore
         if self.watched:
             self._stop_stream(self.watched)
             self.watched = ""
         channel, self.channel = self.channel, None
-        opened = self._opened()
         if opened:  # finita prima di partire
-            self._not_started(opened)
+            self._not_started(opened, native)
         elif by_itself and channel and self.last_file == channel["url"]:
             self._schedule_restart(channel)
         self.last_use = self.now()
+
+    def _not_broadcasting(self):
+        """Da quando si guarda (il grafico ha i campioni) la punta della diretta non è mai avanzata, per almeno
+        _STUCK_HEAD secondi, e il motore ha già rifatto il gruppo dei peer (stale_teardowns) senza trovare pezzi nuovi:
+        il canale non sta trasmettendo, i peer hanno solo gli ultimi pezzi (pimpletv sulla Xiaomi, 02/12). Non basta
+        la punta ferma: con i peer tutti indietro resta ferma anche 30 s, e il gruppo nuovo la trova molto più avanti
+        (SkySP PL): lì riaprire serve."""
+        samples = self.flow.samples
+        rebuilt = ((self.flow_state.get("recovery") or {}).get("stale_teardowns") or 0) > 0
+        return (rebuilt and len(samples) >= 2 and samples[-1][0] - samples[0][0] >= _STUCK_HEAD
+                and samples[-1][2] == samples[0][2])
 
     def _schedule_restart(self, channel):
         name = channel["nome"] or "Il canale"
@@ -436,6 +465,11 @@ class Service:
         if state.get("phase") == "ended" and state.get("reason") == "source_ended":  # dalla 1.5.0
             log(f"{name}: la trasmissione è finita, non lo riapro")
             xbmcgui.Dialog().notification(TITLE, f"{name}: la trasmissione è finita", xbmcgui.NOTIFICATION_INFO, 8000)
+            return
+        if self._not_broadcasting():
+            log(f"{name}: la punta della diretta non è mai avanzata, nemmeno con peer nuovi: non lo riapro")
+            xbmcgui.Dialog().notification(TITLE, NOT_BROADCASTING.format(name=name), xbmcgui.NOTIFICATION_ERROR,
+                                          8000)
             return
         self.restarts = [t for t in self.restarts if self.now() - t < _RESTART_WINDOW]
         if len(self.restarts) >= _RESTART_MAX:
@@ -493,10 +527,7 @@ def main():
     sound = audio.Audio(os.path.join(profile, "audio.json"), log=log,
                         persisted=lambda: audio.read_guisettings(guisettings))
     service = Service(eng, sound=sound)
-    service.start_window = startpage.startup_window(guisettings)
-    service.kodi_ready = _KODI_READY  # se no lo aspetterebbe sulla finestra di partenza, ora coperta dalla pagina
-    log(f"servizio avviato (finestra di partenza di Kodi: {service.start_window}; "
-        f"{'Kodi già pronto' if _KODI_READY else 'aspetto Kodi'})")
+    log("servizio avviato")
     addon_path = xbmcvfs.translatePath(xbmcaddon.Addon(ADDON_ID).getAddonInfo("path"))
     service.overlay = osd.Overlay(xbmcgui, os.path.join(addon_path, "resources", "media", "sfondo.png"))
     service.player = Player(service)

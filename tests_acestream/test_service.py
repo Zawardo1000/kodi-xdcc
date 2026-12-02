@@ -67,7 +67,6 @@ def svc():
     clock = Clock()
     s = service.Service(FakeEngine(), home=fake_kodi.Window(10000), now=clock)
     s.overlay = osd.Overlay(sys.modules["xbmcgui"], "sfondo.png")  # come in Kodi (main): con il riquadro
-    s.kodi_ready = True
     s.clock = clock
     return s
 
@@ -131,10 +130,12 @@ def test_stream_che_kodi_non_fa_partire(svc, monkeypatch):
     assert notes == [] and "zawardoace.aperto" not in fake_kodi.window
     fake_kodi.window["zawardoace.aperto"] = opened
     svc.playback_ended()  # finito prima di partire (Kodi torna alla lista)
+    svc.reporter.join(5)
     assert notes == ["Canale: Kodi non l'ha fatto partire, riprova"]
     fake_kodi.window["zawardoace.aperto"] = opened
     svc.clock.t += service._OPEN_TIMEOUT + 1
     step(svc)  # nessun avviso di fine da Kodi, ma non è partito entro il tempo
+    svc.reporter.join(5)
     assert len(notes) == 2 and "zawardoace.aperto" not in fake_kodi.window
 
 
@@ -323,11 +324,7 @@ def test_audio_dopo_un_crash_di_kodi(tmp_path):
         s = service.Service(FakeEngine(), home=fake_kodi.Window(10000), now=clock,
                             sound=audio.Audio(path, persisted=lambda: dict(DISK)))
         s.clock = clock
-        step(s)  # il servizio parte all'accensione: Kodi non ancora pronto, niente
-        assert fake_kodi.kodi_settings == DISK
-        fake_kodi.conditions.add("Window.IsActive(10000)")  # Kodi sulla schermata principale: pronto
-        step(s)
-        fake_kodi.conditions.discard("Window.IsActive(10000)")
+        step(s)  # il primo giro del servizio
         return s
 
     audio.Audio(path).stereo()  # si guardava un canale...
@@ -545,27 +542,6 @@ def test_resti_della_prova(tmp_path):
     assert not (tmp_path / "files" / "outpace-probe").exists()
 
 
-def test_aspetta_che_kodi_sia_pronto(svc):
-    svc.kodi_ready = False  # il servizio parte all'accensione: Kodi ancora senza JSON-RPC
-    fake_kodi.window["zawardoace.richiesta"] = "r1"
-    step(svc)
-    svc.clock.t += 5
-    step(svc)
-    assert svc.engine.calls == [] and "zawardoace.risposta" not in fake_kodi.window
-    fake_kodi.conditions.add("Window.IsActive(10000)")  # la schermata principale: Kodi pronto
-    step(svc)
-    assert svc.engine.calls == [("start", 6888)]
-
-
-def test_pronto_comunque_dopo_un_po(svc):
-    svc.kodi_ready = False  # Kodi aperto da un'altra app su un video: la finestra di partenza non si apre
-    step(svc)
-    assert not svc.kodi_ready
-    svc.clock.t += 31
-    step(svc)
-    assert svc.kodi_ready
-
-
 def test_porta_sul_router_dalle_impostazioni(svc):
     ask(svc)
     assert svc.engine.port_mapping is False  # di serie spenta
@@ -573,3 +549,71 @@ def test_porta_sul_router_dalle_impostazioni(svc):
     fake_kodi.settings["upnp"] = "true"
     ask(svc, "r2")
     assert svc.engine.port_mapping is True
+
+
+def test_canale_che_non_trasmette():
+    assert "non sta trasmettendo" in service.not_started_message("pimpletv.ru", {"recovery": {"stale_teardowns": 2}})
+    assert "non sta trasmettendo" in service.not_started_message("X", {"phase": "ended"})
+    assert service.not_started_message("DAZN1", {"recovery": {"stale_teardowns": 0}}) == \
+        "DAZN1: Kodi non l'ha fatto partire, riprova"
+    assert service.not_started_message("DAZN1", {}).endswith("riprova")
+
+
+def test_non_partito_perche_il_canale_non_trasmette(svc, watching, monkeypatch):
+    """Lo stato del motore si legge prima di chiudere la diretta (dopo, il motore non la conosce più)."""
+    import json
+    notes, closed = [], []
+    monkeypatch.setattr(fake_kodi.Dialog, "notification", lambda self, h, text, *a: notes.append(text))
+    monkeypatch.setattr(service.ace, "stat", lambda url: {})
+    monkeypatch.setattr(service.ace, "status", lambda port, cid, timeout=3: {} if closed else {
+        "recovery": {"stale_teardowns": 1}})
+    monkeypatch.setattr(service.ace, "close", lambda port, cid: closed.append(cid))
+    fake_kodi.window.update({"zawardoace.cid:" + A: "cid-p", "zawardoace.aperto": json.dumps(
+        {"t": svc.clock.t, "url": A, "nome": "pimpletv.ru", "stat": "s"})})
+    play(svc, A)  # Kodi lo sta aprendo
+    svc.player.file = ""
+    svc.playback_ended(by_itself=True)  # Kodi torna alla lista senza averlo fatto partire
+    svc.reporter.join(5)
+    assert notes and "non sta trasmettendo" in notes[0]
+
+
+def test_non_riapre_un_canale_che_non_trasmette(svc, watching, monkeypatch):
+    """Kodi suona gli ultimi pezzi e si ferma: la punta non è mai avanzata, nemmeno con il gruppo dei peer rifatto."""
+    head = {"v": 32962727}
+    monkeypatch.setattr(service.ace, "status", lambda port, cid, timeout=3: {
+        "livepos": {"pos": 32962717, "buffer_pieces": 0}, "lag": {"head": head["v"]},
+        "recovery": {"stale_teardowns": 1}})
+    notes = []
+    monkeypatch.setattr(fake_kodi.Dialog, "notification", lambda self, h, text, *a: notes.append(text))
+    start_channel(svc, A, "cid-a", "pimpletv.ru")
+    for _ in range(30):
+        play(svc, A, 1)
+    play(svc, "")
+    svc.playback_ended(by_itself=True)
+    assert svc.to_restart is None and "non sta trasmettendo" in notes[-1]
+    head["v"] += 80  # un canale vero con i peer indietro: il gruppo nuovo trova la punta più avanti
+    start_channel(svc, B, "cid-b", "SkySP PL")
+    for _ in range(30):
+        play(svc, B, 1)
+        head["v"] += 1
+    play(svc, "")
+    svc.playback_ended(by_itself=True)
+    assert svc.to_restart and svc.to_restart["nome"] == "SkySP PL"  # si riapre
+
+
+def test_non_partito_con_la_sessione_gia_chiusa(svc, watching, monkeypatch):
+    """Quando Kodi rinuncia il motore può aver già chiuso la sessione: vale lo stato letto mentre Kodi apriva."""
+    import json
+    notes, session = [], {"open": True}
+    monkeypatch.setattr(fake_kodi.Dialog, "notification", lambda self, h, text, *a: notes.append(text))
+    monkeypatch.setattr(service.ace, "stat", lambda url: {})
+    monkeypatch.setattr(service.ace, "status", lambda port, cid, timeout=3: {
+        "recovery": {"stale_teardowns": 2}} if session["open"] else {})
+    fake_kodi.window.update({"zawardoace.cid:" + A: "cid-e", "zawardoace.aperto": json.dumps(
+        {"t": svc.clock.t, "url": A, "nome": "Eleven Sports 1 [BE]", "stat": "s"})})
+    for _ in range(5):
+        play(svc, "", 1)  # Kodi lo sta aprendo
+    session["open"] = False  # il motore ha chiuso la sessione
+    svc.playback_ended(by_itself=True)
+    svc.reporter.join(5)
+    assert "non sta trasmettendo" in notes[-1]
