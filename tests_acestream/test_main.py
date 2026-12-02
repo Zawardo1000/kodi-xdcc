@@ -249,11 +249,11 @@ def test_telegram_lista(addon, server):
 
 def test_telegram_server_che_non_risponde(addon, server):
     addon.router("?azione=telegram")
-    server.error = addon.RemoteError(0, "Server non raggiungibile (timeout)")
+    server.error = addon.remote_lib.RemoteError(0, "Server non raggiungibile (timeout)")
     addon.router("?azione=telegram_aggiorna")
     assert [item.label for _, item, _ in listed()][:2] == ["Uno", "Due"]  # l'ultima lista letta
     assert ("notification", "Server non raggiungibile (timeout)") in fake_kodi.calls
-    server.error = addon.RemoteError(401, "Kodi non collegato")
+    server.error = addon.remote_lib.RemoteError(401, "Kodi non collegato")
     addon.router("?azione=telegram_aggiorna")
     assert [item.label for _, item, _ in listed()][-1] == "Collega a Telegram"
 
@@ -358,6 +358,38 @@ def test_live_soccer_link_di_una_partita(addon, livetv_site):
     menu = dict(item.props["menu"])
     assert "nome=Polish+%C2%B7+Roma+%E2%80%93+Monza" in menu["Aggiungi ai preferiti"]
     assert "nome=Canale+russo" in dict(items[1][1].props["menu"])["Aggiungi ai preferiti"]  # il nome che ha già
+
+
+def test_live_soccer_link_tenuti_e_riletti(addon, livetv_site):
+    """Tornando da un canale Kodi rifà la lista: i link non si rileggono da LiveTV per LIVETV_LINKS_EVERY secondi."""
+    page = "?azione=livetv_partita&pagina=https%3A%2F%2Flivetv.sx%2Fenx%2Feventinfo%2F677027029__%2F"
+    addon.router(page)
+    first = [item.label for _, item, _ in listed()]
+    fake_kodi.calls.clear()
+    addon.router(page)
+    assert [item.label for _, item, _ in listed()] == first and len(livetv_site) == 1  # dalla copia
+    refresh_url = listed()[-1][0]
+    assert "azione=livetv_partita_aggiorna" in refresh_url and "pagina=" in refresh_url
+    addon.router("?" + refresh_url.split("?", 1)[1])  # «Aggiorna i link»
+    assert ("builtin", "Container.Refresh") in fake_kodi.calls
+    addon.router(page)
+    assert len(livetv_site) == 2  # riletta
+
+
+def test_moduli_pesanti_solo_quando_servono(addon, tmp_path, monkeypatch):
+    """_lazy: il modulo si esegue solo al primo uso (le liste non caricano il motore); già caricato, è lo stesso."""
+    import sys
+    (tmp_path / "zz_pesante.py").write_text("import builtins\nbuiltins.zz_eseguito = True\nVALORE = 7\n",
+                                            encoding="utf-8")
+    monkeypatch.syspath_prepend(str(tmp_path))
+    import builtins
+    builtins.zz_eseguito = False
+    module = addon._lazy("zz_pesante")
+    assert builtins.zz_eseguito is False  # ancora niente
+    assert module.VALORE == 7 and builtins.zz_eseguito is True  # al primo uso
+    assert addon._lazy("zz_pesante") is module and addon._lazy("resources.lib.links") is sys.modules[
+        "resources.lib.links"]
+    del sys.modules["zz_pesante"], builtins.zz_eseguito
 
 
 def test_live_soccer_gia_nei_preferiti(addon, livetv_site):

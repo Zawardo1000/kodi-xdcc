@@ -228,6 +228,55 @@ def test_primo_scaricamento_e_prova(tmp_path):
     assert not lab.engine.running() and lab.engine.state()["pid"] is None
 
 
+def test_android_vecchio_motore_avviato_direttamente(tmp_path):
+    """Fino ad Android 9 il linker non avvia programmi, ma la cartella dati di Kodi si può eseguire."""
+    lab = Lab(tmp_path)
+    lab.engine._direct = True  # (da getprop: ro.build.version.sdk < 29)
+    assert lab.engine.update(6888) == "1.4.0"
+    lab.engine.start(6888)
+    assert lab.procs[-1].cmd == [lab.engine.binary("1.4.0"), "serve"] and lab.engine.running()
+
+
+def test_linker_che_non_avvia_programmi(tmp_path):
+    """Versione di Android non nota: col linker; se risponde «helper program for shared library executables» (box
+    Android 7-8, 02/12), di nuovo direttamente, e poi sempre così."""
+    lab = Lab(tmp_path)
+    lab.engine._direct = False
+    assert lab.engine.update(6888) == "1.4.0"
+    lab.engine._direct = None
+    lab.engine.stop()
+
+    def popen(cmd, **kwargs):
+        linker = cmd[0].startswith("/system/bin/linker")
+        kwargs["stdout"].write(b"This is /system/bin/linker, the helper program for shared library executables.\n"
+                               if linker else b"outpace: avvio\n")
+        proc = Proc(cmd, alive=not linker, **kwargs)
+        lab.procs.append(proc)
+        return proc
+
+    lab.engine.popen = popen
+    lab.engine._direct = None
+    original = engine.android_sdk
+    engine.android_sdk = lambda run=None: None  # (getprop non risponde)
+    try:
+        lab.engine.start(6888)
+    finally:
+        engine.android_sdk = original
+    binary = lab.engine.binary("1.4.0")
+    assert [p.cmd for p in lab.procs[-2:]] == [["/system/bin/linker", binary, "serve"], [binary, "serve"]]
+    assert lab.engine.running() and lab.engine._direct is True
+
+
+def test_versione_di_android():
+    ok = lambda *a, **k: subprocess.CompletedProcess(a, 0, stdout=b"25\n")
+    assert engine.android_sdk(ok) == 25
+
+    def missing(*a, **k):
+        raise FileNotFoundError("getprop")
+    assert engine.android_sdk(missing) is None
+    assert engine.android_sdk(lambda *a, **k: subprocess.CompletedProcess(a, 0, stdout=b"")) is None
+
+
 def test_impronta_sbagliata(tmp_path):
     lab = Lab(tmp_path, net=Net(bad_sha=True))
     with pytest.raises(EngineError, match="impronta"):

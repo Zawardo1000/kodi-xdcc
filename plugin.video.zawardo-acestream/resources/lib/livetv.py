@@ -16,7 +16,6 @@ Il sito cambia dominio ogni tanto: l'indirizzo è nelle impostazioni (DEFAULT_BA
 
 import html
 import re
-from concurrent.futures import ThreadPoolExecutor
 
 DEFAULT_BASE = "https://livetv.sx"
 COMPETITIONS = [(11, "Serie A"), (15, "Liga"), (1, "Premier League"), (36, "Bundesliga"), (37, "Ligue 1"),
@@ -104,6 +103,7 @@ def today_matches(base, fetch, day, month):
         except Exception:  # rete, sito, pagina cambiata: le altre competizioni si mostrano lo stesso
             return label, None
 
+    from concurrent.futures import ThreadPoolExecutor  # qui: la pagina di una partita non ne ha bisogno
     with ThreadPoolExecutor(max_workers=len(COMPETITIONS)) as pool:
         results = list(pool.map(read, COMPETITIONS))
     matches, failed = [], []

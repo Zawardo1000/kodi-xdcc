@@ -6,6 +6,9 @@ senza app esterne: su Android, Linux (anche LibreELEC/CoreELEC) e Windows.
   codice: il motore si avvia col linker di sistema, "/system/bin/linker <motore> serve", come fa l'app Outpace per
   Android. Deve stare nella cartella interna di Kodi (/data/user/0/<pacchetto>/files): quella su /storage, dove
   stanno gli addon e la cartella .kodi, è montata noexec. Verificato su Android 10 (Xiaomi Mi TV Q1, Kodi 21.3).
+  Fino ad Android 9 il linker non avvia programmi («This is /system/bin/linker, the helper program for shared
+  library executables», su un box Android 7-8) ma la cartella dati si può ancora eseguire: lì il motore si avvia
+  direttamente (direct(): la versione da getprop; se non si sa, col linker e, se risponde così, direttamente).
 - Linux e Windows: il motore si avvia direttamente, dalla cartella dati dell'addon (motore/). Su Linux i file
   "musl" della release, che non dipendono dalle librerie del sistema; su Windows senza finestra della console.
 
@@ -62,6 +65,8 @@ _TRIPLES = {
     ("windows", "x86_64"): "x86_64-pc-windows-msvc", ("windows", "arm64"): "aarch64-pc-windows-msvc",
 }
 _LINKERS = {"arm64": "/system/bin/linker64", "x86_64": "/system/bin/linker64", "armv7": "/system/bin/linker"}
+LINKER_MIN_SDK = 29  # Android 10: da qui il linker avvia anche i programmi (e la cartella dati non si esegue più)
+_LINKER_HELP = "helper program for shared library executables"  # la risposta del linker di Android 9 e prima
 _HEALTH_TIMEOUT = 15  # secondi perché il motore appena avviato risponda (di solito meno di uno)
 PEER_PORT = 8631  # P2P: non la 8621 del motore ufficiale Ace Stream
 DEFAULT_PEERS = 16  # peer da cui un canale scarica insieme (di serie Outpace ne usa 4: sulla Xiaomi, non raggiungibile
@@ -137,6 +142,15 @@ def internal_root(env=None, isdir=os.path.isdir, system=None, fallback=None):
         if isdir(base):
             return os.path.join(base, "zawardo-acestream")
     raise EngineError("cartella interna di Kodi non trovata")
+
+
+def android_sdk(run=subprocess.run):
+    """La versione delle API di Android (ro.build.version.sdk), None se non si sa."""
+    try:
+        out = run(["/system/bin/getprop", "ro.build.version.sdk"], capture_output=True, timeout=5).stdout
+        return int(out.strip())
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return None
 
 
 def free_port(preferred, host="127.0.0.1", tries=_PORT_TRIES, avoid=()):
@@ -227,12 +241,13 @@ def _digest_from(text, name):
 
 class Engine:
     def __init__(self, root, log_path, log=lambda text: None, fetch=open_url, local=local_get,
-                 popen=subprocess.Popen, abi=None, now=time.time, sleep=time.sleep, system=None):
+                 popen=subprocess.Popen, abi=None, now=time.time, sleep=time.sleep, system=None, direct=None):
         self.root = root
         self.engines = os.path.join(root, "engines")
         self.state_path = os.path.join(root, "stato.json")
         self.log_path = log_path
         self.log, self.fetch, self.local, self.popen = log, fetch, local, popen
+        self._direct = direct  # Android: motore avviato direttamente (True) o col linker (False); None: da sapere
         self.now, self.sleep = now, sleep
         self.system = system or detect_system()
         self.peers = DEFAULT_PEERS
@@ -395,9 +410,18 @@ class Engine:
     # (0.4.0-0.5.1) il motore ripartiva da 1-4 peer, dopo 6 s li buttava di nuovo e così via (11 volte in 88 s sulla
     # Xiaomi, 4 MB arrivati), finché Kodi, 20 s senza dati, chiudeva lo stream.
 
+    def direct(self):
+        """Android: il motore si esegue direttamente (fino ad Android 9) o col linker di sistema (da Android 10)."""
+        if self._direct is None:
+            sdk = android_sdk()
+            self._direct = sdk is not None and sdk < LINKER_MIN_SDK
+        return self._direct
+
     def command(self, version):
         binary = self.binary(version)
-        return [_LINKERS[self.abi], binary, "serve"] if self.system == "android" else [binary, "serve"]
+        if self.system == "android" and not self.direct():
+            return [_LINKERS[self.abi], binary, "serve"]
+        return [binary, "serve"]
 
     def running(self):
         return self.proc is not None and self.proc.poll() is None
@@ -441,6 +465,10 @@ class Engine:
             self.sleep(0.25)
         tail = self._log_tail()
         self.stop()
+        if self.system == "android" and not self._direct and _LINKER_HELP in tail:
+            self.log("il linker di questo Android non avvia programmi: avvio il motore direttamente")
+            self._direct = True
+            return self.start(port, version)
         raise EngineError(f"il motore {version} non parte" + (f": {tail}" if tail else ""))
 
     def stop(self):

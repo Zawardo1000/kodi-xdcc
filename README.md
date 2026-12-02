@@ -61,8 +61,9 @@ stesso repository (Add-on video → **Zawardo XDCC Direct**).
 [Outpace](https://github.com/outpace-stream/outpace-engine) (AGPL-3.0), senza app esterne.
 - **Motore dentro Kodi:** l'addon scarica da GitHub il motore per il sistema e il processore, ne verifica l'impronta
   e lo avvia solo quando si guarda, spegnendolo 30 secondi dopo la fine (impostazione).
-  - Android: nella cartella interna di Kodi, avviato col linker di sistema (Android non lascia eseguire i file delle
-    app, ma sì caricarli come codice).
+  - Android: nella cartella interna di Kodi, avviato col linker di sistema (da Android 10 non si possono eseguire i
+    file delle app, ma sì caricarli come codice). Fino ad Android 9 il linker non avvia programmi, ma i file si possono
+    eseguire: lì il motore parte direttamente (provato su un box Amlogic S905X con Android 6 e Kodi 21.2).
   - Linux (anche LibreELEC/CoreELEC) e Windows: nella cartella dati dell'addon, avviato direttamente (su Windows
     senza finestra). Al primo avvio Windows può chiedere il permesso del firewall per le connessioni del motore.
 - **Aggiornamenti:** a ogni avvio di Kodi (se l'ultimo controllo ha più di un'ora) e ogni 6 ore, a motore spento; la

@@ -15,8 +15,10 @@ Percorsi (plugin://plugin.video.zawardo-acestream/?azione=...):
 - livetv / livetv_aggiorna       Live soccer: le partite di oggi di sette competizioni da LiveTV
                                  (resources/lib/livetv.py; la lista si rilegge al massimo ogni LIVETV_EVERY secondi, o
                                  con «Aggiorna»)
-- livetv_partita&pagina=...      i link Ace Stream di una partita; guardati senza un nome loro: nella cronologia va il
-                                 nome che il canale ha già (preferiti o cronologia), se no quello del motore
+- livetv_partita&pagina=...      i link Ace Stream di una partita (riletti al massimo ogni LIVETV_LINKS_EVERY secondi,
+                                 o con «Aggiorna i link»: livetv_partita_aggiorna); guardati senza un nome loro: nella
+                                 cronologia va il nome che il canale ha già (preferiti o cronologia), se no quello del
+                                 motore
 - aggiorna                       rilegge la lista che si sta guardando
 - collega                        collega questo Kodi a Telegram (codice da mandare al bot)
 - importa                        legge i link Ace Stream da un file (pagina HTML, lista M3U, testo) e fa scegliere
@@ -34,6 +36,7 @@ Percorsi (plugin://plugin.video.zawardo-acestream/?azione=...):
 """
 
 import contextlib
+import importlib.util
 import json
 import os
 import random
@@ -48,9 +51,27 @@ import xbmcgui
 import xbmcplugin
 import xbmcvfs
 
-from resources.lib import ace, audio, dns, engine, links, livetv
-from resources.lib.remote import DEFAULT_SERVER, Remote, RemoteError
+from resources.lib import links
 from resources.lib.store import Store
+
+
+def _lazy(name):
+    """Il modulo, caricato davvero solo al primo uso (importlib.util.LazyLoader): le liste (Cronologia, Preferiti, Live
+    soccer già letta) non usano il motore, e caricare questi moduli (ssl, tarfile, zipfile, urllib...) costava 0,9 s
+    su 1,3 aprendo la Cronologia su un box Amlogic con Android 6 (02/12)."""
+    if name in sys.modules:
+        return sys.modules[name]
+    spec = importlib.util.find_spec(name)
+    spec.loader = importlib.util.LazyLoader(spec.loader)
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[name] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+ace, audio, dns, engine, livetv = (_lazy("resources.lib." + name)
+                                   for name in ("ace", "audio", "dns", "engine", "livetv"))
+remote_lib = _lazy("resources.lib.remote")  # (non «remote»: è la funzione che crea il client del server)
 
 ADDON = xbmcaddon.Addon()
 ADDON_ID = "plugin.video.zawardo-acestream"
@@ -66,6 +87,7 @@ _IMPORT_MASK = ".html|.htm|.txt|.m3u|.m3u8|.json"
 _ANDROID_DOWNLOADS = "/storage/emulated/0/Download/"
 TELEGRAM_EVERY = 3600  # secondi tra una lettura e l'altra della lista da Telegram
 LIVETV_EVERY = 600  # secondi: le partite di oggi da LiveTV si rileggono al massimo così spesso (tornando indietro)
+LIVETV_LINKS_EVERY = 300  # secondi: i link di una partita, idem (tornando da un canale Kodi rifà la lista)
 _PAIR_POLL = 3
 
 
@@ -90,7 +112,7 @@ def profile_path(name):
 
 
 def remote(with_key=True):
-    return Remote(ADDON.getSetting("server").strip() or DEFAULT_SERVER,
+    return remote_lib.Remote(ADDON.getSetting("server").strip() or remote_lib.DEFAULT_SERVER,
                   ADDON.getSetting("chiave") if with_key else "")
 
 
@@ -369,14 +391,52 @@ def show_livetv():
     end(items, content="files")
 
 
+def _links_cache():
+    try:
+        with open(profile_path("livetv_link.json"), encoding="utf-8") as f:
+            cache = json.load(f)
+        return cache if isinstance(cache, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def _save_links_cache(cache):
+    os.makedirs(os.path.dirname(profile_path("livetv_link.json")), exist_ok=True)
+    tmp = profile_path("livetv_link.json.tmp")
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(cache, f, ensure_ascii=False)
+    os.replace(tmp, profile_path("livetv_link.json"))
+
+
+def match_links(page_url):
+    """I link Ace Stream di una partita: dalla copia letta da meno di LIVETV_LINKS_EVERY secondi, se c'è. OSError o
+    ValueError se LiveTV non risponde. Una pagina ancora senza link non si tiene (arrivano poco prima dell'inizio)."""
+    now = time.time()
+    cache = {url: entry for url, entry in _links_cache().items()
+             if isinstance(entry, dict) and 0 <= now - entry.get("letto", 0) < LIVETV_LINKS_EVERY}
+    if page_url in cache:
+        return cache[page_url].get("link") or []
+    with livetv_dns():
+        found = livetv.parse_links(livetv_fetch(page_url))
+    if found:
+        cache[page_url] = {"letto": now, "link": found}
+    _save_links_cache(cache)
+    return found
+
+
+def forget_match_links(page_url):
+    cache = _links_cache()
+    if cache.pop(page_url, None) is not None:
+        _save_links_cache(cache)
+
+
 def show_match(page_url, match_name):
     base = livetv_base()
     if not page_url.startswith(base + "/"):  # solo pagine del sito delle impostazioni
         end([action("Pagina non di LiveTV", azione="livetv")], content="files")
         return
     try:
-        with livetv_dns():
-            page = livetv_fetch(page_url)
+        found = match_links(page_url)
     except (OSError, ValueError) as e:
         log(f"LiveTV {page_url}: {e}")
         xbmcgui.Dialog().notification(TITLE, f"LiveTV non risponde: {e}", xbmcgui.NOTIFICATION_ERROR, 6000)
@@ -384,7 +444,7 @@ def show_match(page_url, match_name):
         return
     s = store()
     items = []
-    for link in livetv.parse_links(page):
+    for link in found:
         known = s.name_of(link["id"])
         label = livetv.link_label(link)
         menu = [] if s.is_favorite(link["id"]) else [
@@ -392,7 +452,7 @@ def show_match(page_url, match_name):
                                           nome=known or f"{link['lingua'] or 'Ace Stream'} · {match_name}"))]
         items.append(channel_item(link["id"], f"{known} · {label}" if known else label, menu))
     if items:
-        items.append(action("Aggiorna i link", azione="aggiorna"))
+        items.append(action("Aggiorna i link", azione="livetv_partita_aggiorna", pagina=page_url))
     else:
         items.append(action("Ancora nessun link Ace Stream: di solito arrivano poco prima dell'inizio (OK per "
                             "riprovare)", azione="aggiorna"))
@@ -426,7 +486,7 @@ def telegram_list(force=False):
         return cache, ""
     try:
         data = remote().ace_list()
-    except RemoteError as e:
+    except remote_lib.RemoteError as e:
         if e.status == 401:
             return cache, "Kodi non collegato o non più autorizzato: ricollegalo a Telegram."
         return cache, e.message
@@ -473,7 +533,7 @@ def pair():
     api = remote(with_key=False)
     try:
         started = api.pair_start(device_label())
-    except RemoteError as e:
+    except remote_lib.RemoteError as e:
         xbmcgui.Dialog().ok(TITLE, e.message)
         return False
     code, token, lifetime = started["codice"], started["token"], int(started.get("scade_tra") or 600)
@@ -501,7 +561,7 @@ def pair():
                           f"Il codice vale ancora {int(left // 60) + 1} min.")
             if monitor.waitForAbort(_PAIR_POLL):
                 return False
-    except RemoteError as e:
+    except remote_lib.RemoteError as e:
         xbmcgui.Dialog().ok(TITLE, e.message)
         return False
     finally:
@@ -590,6 +650,9 @@ def router(paramstring):
         refresh()
     elif act == "livetv_partita":
         show_match(params.get("pagina", ""), name)
+    elif act == "livetv_partita_aggiorna":
+        forget_match_links(params.get("pagina", ""))
+        refresh()
     elif act == "aggiorna":
         refresh()
     elif act == "collega":
