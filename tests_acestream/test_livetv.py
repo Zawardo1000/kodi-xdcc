@@ -76,3 +76,14 @@ def test_indirizzo_del_sito():
     assert livetv.base_url("") == "https://livetv.sx"
     assert livetv.base_url(" livetv.sx/ ") == "https://livetv.sx"
     assert livetv.base_url("https://livetv853.me/") == "https://livetv853.me"
+
+
+def test_competizione_non_letta_nel_log():
+    def fetch(url):
+        if "/11/" in url:
+            raise AttributeError("module 'resources.lib.engine' has no attribute 'open_url'")
+        return "<html></html>"
+    logs = []
+    matches, failed = livetv.today_matches("https://livetv.sx", fetch, 2, 12, log=logs.append)
+    assert failed == ["Serie A"] and logs == ["Serie A: AttributeError(\"module 'resources.lib.engine' has no "
+                                              "attribute 'open_url'\")"]

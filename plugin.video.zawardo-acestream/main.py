@@ -36,12 +36,13 @@ Percorsi (plugin://plugin.video.zawardo-acestream/?azione=...):
 """
 
 import contextlib
-import importlib.util
+import importlib
 import json
 import os
 import random
 import re
 import sys
+import threading
 import time
 from urllib.parse import parse_qsl, urlencode
 
@@ -55,23 +56,26 @@ from resources.lib import links
 from resources.lib.store import Store
 
 
-def _lazy(name):
-    """Il modulo, caricato davvero solo al primo uso (importlib.util.LazyLoader): le liste (Cronologia, Preferiti, Live
-    soccer già letta) non usano il motore, e caricare questi moduli (ssl, tarfile, zipfile, urllib...) costava 0,9 s
-    su 1,3 aprendo la Cronologia su un box Amlogic con Android 6 (02/12)."""
-    if name in sys.modules:
-        return sys.modules[name]
-    spec = importlib.util.find_spec(name)
-    spec.loader = importlib.util.LazyLoader(spec.loader)
-    module = importlib.util.module_from_spec(spec)
-    sys.modules[name] = module
-    spec.loader.exec_module(module)
-    return module
+class _Lazy:
+    """Un modulo caricato al primo uso: le liste (Cronologia, Preferiti, Live soccer già letta) non usano il motore, e
+    caricare questi moduli (ssl, tarfile, zipfile, urllib...) costava 0,9 s su 1,3 aprendo la Cronologia su un box
+    Amlogic con Android 6 (02/12). Con un lock: Live soccer legge le 7 competizioni in 7 thread, ognuno al primo uso di
+    engine.open_url, e importlib.util.LazyLoader di Python 3.11 (Kodi 21) coi thread insieme fallisce (0.6.4)."""
+
+    def __init__(self, name):
+        self._name, self._module, self._lock = name, None, threading.Lock()
+
+    def __getattr__(self, attr):  # (solo per quello che non c'è già qui: il modulo, e i nomi messi dai test)
+        if self._module is None:
+            with self._lock:
+                if self._module is None:
+                    self._module = importlib.import_module(self._name)
+        return getattr(self._module, attr)
 
 
-ace, audio, dns, engine, livetv = (_lazy("resources.lib." + name)
+ace, audio, dns, engine, livetv = (_Lazy("resources.lib." + name)
                                    for name in ("ace", "audio", "dns", "engine", "livetv"))
-remote_lib = _lazy("resources.lib.remote")  # (non «remote»: è la funzione che crea il client del server)
+remote_lib = _Lazy("resources.lib.remote")  # (non «remote»: è la funzione che crea il client del server)
 
 ADDON = xbmcaddon.Addon()
 ADDON_ID = "plugin.video.zawardo-acestream"
@@ -362,7 +366,8 @@ def livetv_today():
             and 0 <= time.time() - cache.get("letto", 0) < LIVETV_EVERY):
         return cache.get("partite") or [], []
     with livetv_dns():
-        matches, failed = livetv.today_matches(base, livetv_fetch, now.tm_mday, now.tm_mon)
+        matches, failed = livetv.today_matches(base, livetv_fetch, now.tm_mday, now.tm_mon,
+                                               log=lambda text: log("LiveTV, non letta: " + text, xbmc.LOGWARNING))
     if not failed:  # con qualche pagina non letta si riprova la prossima volta
         os.makedirs(os.path.dirname(profile_path("livetv.json")), exist_ok=True)
         tmp = profile_path("livetv.json.tmp")

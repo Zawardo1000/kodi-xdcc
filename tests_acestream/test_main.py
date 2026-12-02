@@ -377,19 +377,32 @@ def test_live_soccer_link_tenuti_e_riletti(addon, livetv_site):
 
 
 def test_moduli_pesanti_solo_quando_servono(addon, tmp_path, monkeypatch):
-    """_lazy: il modulo si esegue solo al primo uso (le liste non caricano il motore); già caricato, è lo stesso."""
+    """_Lazy: il modulo si carica solo al primo uso, una volta sola anche con più thread insieme (Live soccer legge le
+    competizioni in parallelo: con LazyLoader di Python 3.11 alcune fallivano)."""
     import sys
-    (tmp_path / "zz_pesante.py").write_text("import builtins\nbuiltins.zz_eseguito = True\nVALORE = 7\n",
-                                            encoding="utf-8")
+    import threading
+    (tmp_path / "zz_pesante.py").write_text("import builtins, time\ntime.sleep(0.2)\nbuiltins.zz_volte += 1\n"
+                                            "VALORE = 7\n", encoding="utf-8")
     monkeypatch.syspath_prepend(str(tmp_path))
     import builtins
-    builtins.zz_eseguito = False
-    module = addon._lazy("zz_pesante")
-    assert builtins.zz_eseguito is False  # ancora niente
-    assert module.VALORE == 7 and builtins.zz_eseguito is True  # al primo uso
-    assert addon._lazy("zz_pesante") is module and addon._lazy("resources.lib.links") is sys.modules[
-        "resources.lib.links"]
-    del sys.modules["zz_pesante"], builtins.zz_eseguito
+    builtins.zz_volte = 0
+    module = addon._Lazy("zz_pesante")
+    assert builtins.zz_volte == 0  # ancora niente
+    seen, errors = [], []
+
+    def use():
+        try:
+            seen.append(module.VALORE)
+        except Exception as e:  # noqa: BLE001 (qui si vuole vedere qualsiasi errore)
+            errors.append(e)
+
+    threads = [threading.Thread(target=use) for _ in range(8)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join(5)
+    assert errors == [] and seen == [7] * 8 and builtins.zz_volte == 1
+    del sys.modules["zz_pesante"], builtins.zz_volte
 
 
 def test_live_soccer_gia_nei_preferiti(addon, livetv_site):

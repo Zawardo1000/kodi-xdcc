@@ -91,16 +91,19 @@ def parse_links(page):
     return found
 
 
-def today_matches(base, fetch, day, month):
+def today_matches(base, fetch, day, month, log=None):
     """Le partite di oggi di tutte le competizioni, per ora (a pari ora nell'ordine di COMPETITIONS):
     ([{"ora", "nome", "pagina" (indirizzo intero o ""), "competizione"}], [competizioni che non si sono lette]).
-    fetch(url) -> testo della pagina (eccezione se non si legge). Le pagine si leggono insieme."""
+    fetch(url) -> testo della pagina (eccezione se non si legge). Le pagine si leggono insieme. log: dove scrivere
+    perché una competizione non si è letta (nella 0.6.4 l'errore si perdeva: «Oggi nessuna partita» e basta)."""
 
     def read(entry):
         number, label = entry
         try:
             return label, parse_matches(fetch(competition_url(base, number)), day, month)
-        except Exception:  # rete, sito, pagina cambiata: le altre competizioni si mostrano lo stesso
+        except Exception as e:  # rete, sito, pagina cambiata: le altre competizioni si mostrano lo stesso
+            if log:
+                log(f"{label}: {e!r}")
             return label, None
 
     from concurrent.futures import ThreadPoolExecutor  # qui: la pagina di una partita non ne ha bisogno
